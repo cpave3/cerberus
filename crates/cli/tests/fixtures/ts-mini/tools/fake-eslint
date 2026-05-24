@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Fake eslint that always reports an "unused variable" issue for any .ts file passed
+# Outputs ESLint JSON format
+
+echo '[{"filePath":"src/bad.ts","messages":[{"severity":2,"line":2,"column":7,"message":"'\''x'\'' is assigned a value but never used.","ruleId":"no-unused-vars"}]}]'
+exit 1

@@ -1,0 +1,698 @@
+swarm:
+  parent_task_id: "o0f1ft8x"
+  working_dir: "/home/cameron/Projects/cerberus"
+  summary: |
+    Build Cerberus v1 from the empty repo, following SPEC.md, CONTEXT.md, the six
+    ADRs under docs/adr/, and the implement-v1 OpenSpec change
+    (openspec/changes/implement-v1/{proposal.md,design.md,tasks.md} and the
+    per-capability specs under openspec/changes/implement-v1/specs/<cap>/spec.md).
+
+    Strategy: 4 steps, 10 subtasks. Step 1 bootstraps the Cargo workspace and
+    fully implements the `core` types so downstream crates can import them.
+    Step 2 fans out to five parallel workers building the leaf crates that only
+    depend on `core` (formatters, config, sessions, parsers, cache). Step 3
+    layers in three more workers (files+planning together because planning
+    depends on files; runner; the claude-code agent adapter). Step 4 ties it
+    together in the `cli` crate with end-to-end smoke tests and release prep.
+
+    Every worker is required to follow the /tdd skill: write a failing test
+    first, make it pass, refactor. Every spec at
+    openspec/changes/implement-v1/specs/<cap>/spec.md contains "Scenario:"
+    blocks that map directly to test cases.
+
+steps:
+  - name: "Step 1 — Workspace bootstrap and core types"
+    subtasks:
+      - title: "Bootstrap Cargo workspace and implement core types"
+        role: foundation
+        scope:
+          - Cargo.toml
+          - Cargo.lock
+          - rust-toolchain.toml
+          - .gitignore
+          - crates/**
+        prompt: |
+          You are bootstrapping the Cerberus v1 Rust workspace. Cerberus is a
+          polyglot quality gate for AI coding agent feedback loops. The repo
+          is doc-only today — your job is to lay down the workspace skeleton
+          and fully implement the foundational `core` crate so the five
+          parallel workers in step 2 can immediately import canonical types.
+
+          READ FIRST (in this order):
+          - SPEC.md (the PRD — focus on §5 Core Concepts, §9 Architecture, §15 v1 Scope)
+          - CONTEXT.md (ubiquitous language)
+          - docs/adr/0001..0006 (all six are short)
+          - openspec/changes/implement-v1/proposal.md and design.md
+          - openspec/changes/implement-v1/tasks.md (your work covers sections 1 and 2)
+
+          DELIVERABLES:
+
+          1. Top-level `Cargo.toml` workspace:
+             - `members = ["crates/*"]`
+             - `resolver = "2"`
+             - `[workspace.package]` with version 0.1.0, edition 2021, MSRV pin (rust-version = "1.75" is a safe choice)
+             - `[workspace.dependencies]` for everything pinned in design.md §D3:
+               clap (with derive), serde (with derive), serde_yaml, serde_json,
+               tokio (multi-thread runtime, process, time, io-util, fs, sync),
+               globset, git2, sha2, owo-colors, is-terminal, anyhow, thiserror.
+               Use recent stable versions; do not pin to ancient versions.
+
+          2. `rust-toolchain.toml` pinning the stable channel.
+
+          3. `.gitignore` with at minimum `target/`, `.cerberus/cache/`, `.cerberus/sessions/`.
+
+          4. Scaffold ten crates under `crates/`:
+             core, config, runner, parsers, files, cache, sessions, formatters,
+             agents, cli. Each gets a `Cargo.toml` (use `package.name`,
+             `version.workspace = true`, etc.) and a stub `src/lib.rs` (or
+             `src/main.rs` for `cli`). The `cli` crate's binary should be named
+             `cerberus`. Empty stubs are fine for nine of them — the `core`
+             crate is fully implemented here in step 1.
+
+          5. Fully implement `crates/core` (tasks.md §2). This means:
+             - `Severity` enum: Error, Warning, Info (serde + Display)
+             - `Status` enum: Passed, Failed, Skipped, TimedOut, Error (serde + Display)
+             - `Issue { file: PathBuf, line: Option<u32>, col: Option<u32>, severity: Severity, message: String, rule: Option<String>, fixable: bool }`
+             - `CheckRunResult { check_id, profile, status, skip_reason: Option<String>, duration_ms: u64, files_checked: Vec<PathBuf>, issues: Vec<Issue>, raw_stdout: String, raw_stderr: String, cached: bool }`
+             - `Scope` enum: Files, Project
+             - `Check { id, match: Vec<String>, cmd, fix_cmd: Option<String>, scope, output_format: Option<String>, tags: Vec<String>, concurrency_group: Option<String>, working_dir: Option<PathBuf>, timeout_seconds: Option<u64> }`
+             - `Profile` (with the composition fields: tags include/exclude, include_profiles, additional_checks, excluded_checks, checks, scope_override, timeout_seconds, fail_fast, parallel, cache, description)
+             - `RawConfig` types that serde_yaml deserializes the on-disk
+               `.cerberus/config.yaml` into (see SPEC.md §6 for the schema).
+               Keep on-disk shape and resolved/runtime shape distinct.
+             - `Plan` and `PlanEntry { check_id, files_in_scope: Vec<PathBuf>, concurrency_group: Option<String>, cache_status: CacheStatus, skip_reason: Option<String>, cache_key: Option<String> }`
+             - `CERBERUS_SCHEMA_VERSION: u32 = 1` as a pub const for the JSON envelope.
+             - All types: `serde::{Serialize, Deserialize}`, `Debug`, `Clone`,
+               `PartialEq` where reasonable.
+
+          6. TDD: Per the /tdd skill, write tests for every type that has
+             non-trivial behavior. At minimum:
+             - Round-trip serde tests for `CheckRunResult` and `RawConfig`
+               (deserialize from a YAML/JSON snippet, serialize back, compare).
+             - The schema version constant is exposed and = 1.
+             Invoke the skill at the start of your session: `Skill(skill: "tdd")`.
+
+          7. Verify `cargo build --workspace` and `cargo test --workspace` both
+             succeed. If they do not pass cleanly, fix before reporting built.
+
+          SCOPE: Cargo.toml, rust-toolchain.toml, .gitignore, crates/**.
+          DO NOT touch SPEC.md, CONTEXT.md, openspec/**, or docs/**.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+  - name: "Step 2 — Leaf crates (parallel)"
+    subtasks:
+      - title: "formatters: json + human + agent renderers"
+        role: formatters
+        scope:
+          - crates/formatters/**
+        prompt: |
+          Implement the `formatters` crate for Cerberus v1. Per design.md §D9
+          ("day-one validation"), the agent formatter is the most important
+          surface in v1 — it's the LLM-facing failure text that drives the
+          agent feedback loop. Spend the time to get the shape right.
+
+          READ FIRST:
+          - SPEC.md §5 "Formatter" + §8 "Agent formatter output (the failure text)"
+          - CONTEXT.md (Formatter, Issue, CheckRunResult definitions)
+          - docs/adr/0002-agent-adapter-formatter-split.md
+          - docs/adr/0006-issue-budgeted-agent-formatter.md
+          - openspec/changes/implement-v1/specs/formatting/spec.md (THIS IS YOUR TEST SPEC — every Scenario block becomes a test)
+          - openspec/changes/implement-v1/tasks.md §3
+          - crates/core/src/lib.rs (your input types are already defined there)
+
+          REQUIRED FORMATTERS:
+          1. `json` — single JSON document, envelope:
+             `{ cerberus_schema_version, profile, duration_ms, files_resolved, results: [CheckRunResult, ...] }`.
+             This is the stable contract (design.md §D10) — schema is additive-only.
+          2. `human` — colored terminal output via owo-colors + is-terminal. Auto-disable color when stdout is not a TTY. Show Skipped checks with reason. Tail-truncate raw output. Append `(cached)` only when verbose flag is set.
+          3. `agent` — issue-budgeted, ranked, LLM-readable. Behaviors:
+             - One block per failing-or-issued check; passing line; skipped omitted entirely.
+             - `max_issues_per_check` (default 8), `max_issues_total` (default 32) with `... and N more` markers.
+             - Ranking: severity desc → touched-files first → source order. Accept `&HashSet<PathBuf>` for touched-files context.
+             - `file:line:col` format, gracefully omitting missing line/col.
+             - "Not in touched files" NOTE for project-scoped failures referencing files outside the touched-files set.
+             - Computed Fix directive trailer (`Fix the lint and build errors. Tests are passing.`) derived from check tags (lint/build/test).
+             - Raw-output HEAD truncation to `max_raw_lines` (default 40) for checks without parsed Issues. (head, not tail — root causes are at the top.)
+             - Cached results render identically to fresh ones (no `(cached)` suffix unless verbose).
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Every Scenario block
+          in openspec/changes/implement-v1/specs/formatting/spec.md MUST become
+          a test. Hand-construct three fixture `Vec<CheckRunResult>` (all-pass,
+          single lint failure, mixed lint+build+test) and write golden-file
+          tests for both `agent` and `json` outputs.
+
+          Tasks 3.1–3.10 from openspec/changes/implement-v1/tasks.md scope your
+          work. Reuse types from `cerberus-core` (the `core` crate — check its
+          Cargo.toml for the actual package name).
+
+          SCOPE: crates/formatters/**. DO NOT modify core types, other crates,
+          or the workspace Cargo.toml unless you need to add a dep to your own
+          crate's Cargo.toml.
+
+          Verify `cargo test -p cerberus-formatters` (or whatever the package
+          name is) passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+      - title: "config: YAML loader, validator, tag-driven profile composer"
+        role: config
+        scope:
+          - crates/config/**
+        prompt: |
+          Implement the `config` crate for Cerberus v1: loading
+          `.cerberus/config.yaml`, validating it, computing a stable config
+          hash, and resolving a profile name into a concrete check set via the
+          tag-driven composition rules.
+
+          READ FIRST:
+          - SPEC.md §6 Configuration (full schema)
+          - docs/adr/0005-tag-driven-profile-selection.md
+          - openspec/changes/implement-v1/specs/configuration/spec.md (your test spec — every Scenario becomes a test)
+          - openspec/changes/implement-v1/tasks.md §4
+          - crates/core/src/lib.rs (`RawConfig`, `Check`, `Profile`, `Scope` types are already there)
+
+          REQUIRED BEHAVIOR:
+          - Discover the repo root by walking up from CWD looking for
+            `.cerberus/` or `.git`.
+          - Load `.cerberus/config.yaml` via serde_yaml into the `RawConfig`
+            type defined in `cerberus-core`.
+          - Validate:
+            - duplicate check ids → error (with which ID)
+            - `scope: project` with `{files}` or `{files_file}` in cmd → error
+            - both placeholders in one cmd → error
+            - unknown `scope` → error (serde may catch this; verify the error message is human)
+            - reference to an unknown check id in `additional_checks` / `excluded_checks` / `checks` → error
+            - reference to an unknown profile in `include_profiles` → error
+            - cycle in `include_profiles` → error
+          - Compute the config SHA-256 hash over canonical YAML re-serialization
+            (NOT raw bytes) so whitespace doesn't change it. This hash feeds
+            into cache keys.
+          - Resolve a profile name → concrete `Vec<Check>` honoring:
+            - `tags.include` / `tags.exclude` (match iff has every include OR
+              include is empty, AND has no exclude)
+            - `include_profiles` union with cycle detection
+            - `additional_checks` and `excluded_checks` escape hatches
+            - explicit `checks: [id, ...]` enumeration
+            - `scope_override` carried through to the resolved profile
+          - Apply defaults from SPEC.md §6 settings block:
+            max_stop_iterations=5, max_capture_bytes=4MB,
+            agent_format.max_issues_per_check=8, max_issues_total=32,
+            max_raw_lines=40, parallel=true, cache=true, cache_dir=.cerberus/cache,
+            sessions_dir=.cerberus/sessions.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Every Scenario in
+          openspec/changes/implement-v1/specs/configuration/spec.md MUST become
+          a test. Use small inline YAML strings as fixtures.
+
+          SCOPE: crates/config/**. You may add dependencies to your own
+          Cargo.toml. DO NOT modify core types — if a type is missing, message
+          back to the conductor.
+
+          Verify `cargo test -p cerberus-config` passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+      - title: "sessions: lifecycle, touched-files log, stop-iteration counter"
+        role: sessions
+        scope:
+          - crates/sessions/**
+        prompt: |
+          Implement the `sessions` crate for Cerberus v1: session-id
+          resolution, `session-start` lifecycle, the touched-files log (atomic
+          appends), and the stop-iteration counter. ADR-0003 is the load-bearing
+          decision here.
+
+          READ FIRST:
+          - SPEC.md §5 "Session" + §11 "Session lifecycle"
+          - docs/adr/0003-session-scoping-and-cache-split.md
+          - design.md §D7 (touched-files log: line-oriented O_APPEND)
+          - openspec/changes/implement-v1/specs/sessions/spec.md (your test spec)
+          - openspec/changes/implement-v1/tasks.md §5
+
+          REQUIRED BEHAVIOR:
+          - Session-id resolution priority: `--session-id` flag (passed in) →
+            `$CERBERUS_SESSION_ID` → literal `"default"`. Expose a single
+            resolver function.
+          - `session-start(<id>)`:
+            - Create `<sessions_dir>/<id>/`
+            - Write `session-start` file with current Unix timestamp
+            - Truncate `touched-files` log
+            - Reset `stop-iterations` to `0`
+            - Clear `cache/` subdir
+          - `track-file --file <path>`: open `<sessions_dir>/<id>/touched-files`
+            with O_APPEND, single `write` of `<path>\n`. On Linux this is
+            atomic for writes ≤ PIPE_BUF (4096 bytes), which covers any sane
+            path. Concurrent calls from concurrent hooks MUST NOT interleave.
+            (Add a test that spawns N threads doing concurrent track-file
+            and asserts every line is intact afterwards.)
+          - `track-file` with stdin parsing (no `--file`): read JSON from
+            stdin, handle Claude Code PostToolUse payload shapes:
+            - `Write` / `Edit` → `tool_input.file_path`
+            - `MultiEdit` → `tool_input.edits[].file_path` (multiple)
+            - Malformed stdin or unrecognized shape → silent no-op exit 0
+              (never raise — this is wired into a hot hook path)
+          - Stop-iteration counter: read/write `<sessions_dir>/<id>/stop-iterations`
+            as a small ASCII integer file. Provide `read() -> u32`,
+            `increment() -> u32 (post-inc value)`, `reset()`.
+          - Session reads (touched-files log) return `Vec<PathBuf>` deduped,
+            order-preserving, with deleted/missing files NOT dropped here —
+            filtering is `files` crate's job.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Use `tempfile::TempDir`
+          for filesystem fixtures. Cover every Scenario in
+          openspec/changes/implement-v1/specs/sessions/spec.md, plus the
+          concurrent-append test mentioned in tasks.md §5.6.
+
+          SCOPE: crates/sessions/**. DO NOT modify core types or other crates.
+
+          Verify `cargo test -p cerberus-sessions` passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+      - title: "parsers: eslint-json, tsc, vitest-json, clippy-json + raw fallback"
+        role: parsers
+        scope:
+          - crates/parsers/**
+        prompt: |
+          Implement the `parsers` crate for Cerberus v1: the `OutputParser`
+          trait and the four v1 structured parsers plus the raw fallback.
+
+          READ FIRST:
+          - SPEC.md §12 Output Parsers (table of v1 parsers + the trait sketch)
+          - openspec/changes/implement-v1/specs/parsing/spec.md (your test spec)
+          - openspec/changes/implement-v1/tasks.md §9
+          - crates/core/src/lib.rs (`Issue`, `Severity` types)
+
+          REQUIRED:
+          - Define the trait:
+              trait OutputParser {
+                  fn id(&self) -> &str;
+                  fn parse(&self, stdout: &str, stderr: &str) -> anyhow::Result<Vec<Issue>>;
+              }
+          - Implement four parsers:
+            - `eslint-json` — ESLint v8+ JSON shape. Documented here:
+              https://eslint.org/docs/latest/use/formatters/#json
+              (one array; per-file entries with `messages[]`). Map ESLint
+              severity (1=warning, 2=error) → our Severity. Map fixable.
+              Capture rule id.
+            - `tsc` — plain text via regex:
+              `<file>(<line>,<col>): error TS<code>: <message>`. Handle
+              continuation lines (subsequent indented lines append to the
+              previous message). All entries are Errors at v1.
+            - `vitest-json` — Vitest's `--reporter=json` output. The schema is
+              an object with `testResults[]`, each having `assertionResults[]`
+              with `status`, `failureMessages[]`, `location`, etc. Convert
+              failed assertions to Issues. Worth checking against a captured
+              fixture (Vitest 1.x+).
+            - `clippy-json` — `cargo clippy --message-format=json` is
+              line-delimited cargo messages. Filter to
+              `{"reason":"compiler-message"}` entries; pull `message.spans[]`
+              with `is_primary: true` for file/line/col; severity from
+              `message.level`; rule from `message.code.code`.
+          - Implement a `raw` fallback parser that returns `Vec<Issue>::new()`
+            (zero issues; exit code drives pass/fail; raw stdout/stderr is
+            retained by the runner upstream).
+          - A registry keyed by `output_format` (Option<String>) that resolves
+            to a parser instance. `None` or unknown → raw fallback.
+          - On parser error (malformed JSON, unexpected schema): return the
+            error so the runner can fall back to raw and emit a verbose
+            diagnostic. DO NOT panic.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. For each parser,
+          capture realistic fixture outputs as test data (commit them under
+          `crates/parsers/tests/fixtures/<parser>/*.txt|json`). Cover every
+          Scenario in openspec/changes/implement-v1/specs/parsing/spec.md.
+
+          SCOPE: crates/parsers/**. DO NOT modify core types or other crates.
+
+          Verify `cargo test -p cerberus-parsers` passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+      - title: "cache: pass/fail split, JSON file backend, LRU, clear/info"
+        role: cache
+        scope:
+          - crates/cache/**
+        prompt: |
+          Implement the `cache` crate for Cerberus v1: the pass-global /
+          fail-per-session cache from ADR-0003, with a flat JSON file backend.
+
+          READ FIRST:
+          - SPEC.md §10 Caching
+          - docs/adr/0003-session-scoping-and-cache-split.md
+          - design.md §D6 (cache backend: flat JSON files)
+          - openspec/changes/implement-v1/specs/caching/spec.md (your test spec)
+          - openspec/changes/implement-v1/tasks.md §7
+          - crates/core/src/lib.rs (`CheckRunResult` is what gets stored)
+
+          REQUIRED:
+          - Cache key composition: SHA-256 over the concatenation of:
+            - sorted file content hashes (for the files actually in scope for
+              this check — pass `Vec<PathBuf>` in)
+            - the check's `cmd` string verbatim
+            - the config file's hash (passed in from the config crate)
+            Encode key as lowercase hex.
+          - Pass cache at `<cache_dir>/<hex-key>.json`; fail cache at
+            `<sessions_dir>/<id>/cache/<hex-key>.json`. Each file is the
+            serialized `CheckRunResult` body.
+          - Atomic writes: write to `<key>.json.tmp` then rename. Last writer
+            wins idempotently.
+          - Lookup order: pass cache first, then session's fail cache. First
+            hit wins. Mark the loaded `CheckRunResult.cached = true`. Skip
+            execution upstream.
+          - LRU pruning at 10k entries (default; expose as configurable). Use
+            `mtime` from `fs::metadata` to determine least-recently-used.
+            Touch `mtime` on read.
+          - `cache clear`: remove pass cache + every session's fail cache.
+            Preserve `session-start`, `touched-files`, and `stop-iterations`
+            files for each session.
+          - `cache info`: emit human/JSON summary (counts and total bytes for
+            pass cache + each session's fail cache).
+          - `--no-cache`: skip lookups AND skip writes (provide a `CachePolicy`
+            enum or boolean flag).
+          - Only cache `Passed`/`Failed` results. Skip Skipped/TimedOut/Error.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Use `tempfile::TempDir`
+          for fs fixtures. Cover every Scenario in
+          openspec/changes/implement-v1/specs/caching/spec.md.
+
+          SCOPE: crates/cache/**. DO NOT modify core types or other crates.
+
+          Verify `cargo test -p cerberus-cache` passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+  - name: "Step 3 — Composition crates (parallel)"
+    subtasks:
+      - title: "files + planning: file-set resolution and execution plan builder"
+        role: planning
+        scope:
+          - crates/files/**
+          - crates/planning/**
+        prompt: |
+          Implement two crates for Cerberus v1: `files` (file-set resolution
+          via git + session log + CLI flags) and `planning` (execution plan
+          builder that maps a profile + file set → ordered, grouped, cache-
+          aware `Plan`). They're combined into one worker because `planning`
+          consumes `files` and isolating their development serially is more
+          efficient than waiting on a hand-off.
+
+          READ FIRST:
+          - SPEC.md §5 "Execution plan" + §11 "Affected-Files Detection"
+          - design.md §D3 (git2 vs shell-out — use git2 for v1)
+          - openspec/changes/implement-v1/specs/file-resolution/spec.md
+          - openspec/changes/implement-v1/specs/planning/spec.md
+          - openspec/changes/implement-v1/tasks.md §6 and §8
+          - crates/core/src/lib.rs (`Plan`, `PlanEntry`, `Check`, `Scope`)
+          - crates/sessions/src/lib.rs (touched-files log reader)
+          - crates/config/src/lib.rs (resolved Profile shape)
+          - crates/cache/src/lib.rs (cache key + lookup)
+
+          FILES CRATE:
+          - git2-backed integration:
+            - `--changed` = union of `git diff HEAD --name-only` and
+              `git diff --cached --name-only`
+            - `--staged` = `git diff --cached --name-only`
+          - Discover repo root (libgit2 does this).
+          - Resolution priority (return the FIRST source that produced
+            non-empty input):
+            1. explicit `--files` list (always wins, even if empty)
+            2. profile `scope_override`
+            3. CLI flag (`--staged` / `--changed`)
+            4. active session's touched-files log (read via the `sessions`
+               crate)
+            5. default: `--changed`
+          - Filter the resolved set down to files that match at least one
+            check's globs (use `globset::GlobSet` compiled once from all
+            checks).
+          - Per-check matching: for `files` scope return the subset matching
+            the check's globs; for `project` scope return a "match? yes/no"
+            applicability boolean (skip the check if no resolved file matches).
+          - Drop deleted (no-longer-on-disk) files from the set BEFORE handing
+            to checks.
+
+          PLANNING CRATE:
+          - Plan builder: for each check in the resolved profile, produce a
+            `PlanEntry` with:
+            - `check_id`
+            - `files_in_scope: Vec<PathBuf>` (per the files crate's per-check
+              matching)
+            - `concurrency_group`
+            - `cache_status`: `Hit { result: CheckRunResult }` | `Miss` |
+              `Bypassed` (for --no-cache)
+            - `skip_reason`: `Some("no matched files")` if file-scoped with
+              empty matched set; `Some("project scope: no files match")` if
+              project-scoped with no globs hit
+            - `cache_key`: the SHA-256 hex computed at plan time
+          - Group entries by `concurrency_group` for the runner's consumption.
+          - Cache lookup AT PLAN TIME so `cerberus plan --verbose` can show
+            hits without executing.
+          - Deterministic ordering: sort by check id, then by concurrency
+            group, so plans are byte-identical for fixed inputs.
+          - `cerberus plan <profile>` rendering: human (default) shows a
+            table-ish list; `--format json` emits the structured plan.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Cover every Scenario
+          in BOTH spec files. For files-crate git tests, initialize a
+          temporary repo per test (git2 supports this; `Repository::init`).
+          For planning tests, use small in-memory configs.
+
+          SCOPE: crates/files/** AND crates/planning/**. DO NOT touch other
+          crates. If you find a missing type in core, message the conductor.
+
+          Verify both `cargo test -p cerberus-files` and `cargo test -p
+          cerberus-planning` pass before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+      - title: "runner: tokio process execution with timeouts, ring buffer, concurrency groups"
+        role: runner
+        scope:
+          - crates/runner/**
+        prompt: |
+          Implement the `runner` crate for Cerberus v1: tokio-driven parallel
+          process execution with bounded output capture, per-check and total
+          timeouts, process-group kill, concurrency-group serialization, and
+          `{files}` / `{files_file}` substitution.
+
+          READ FIRST:
+          - SPEC.md §9 "Process management" + §9 "{files} substitution" + the
+            execution-flow numbered list
+          - design.md §D4 (execution model) + §D5 (ring-buffer capture)
+          - openspec/changes/implement-v1/specs/execution/spec.md (test spec)
+          - openspec/changes/implement-v1/tasks.md §10
+          - crates/core/src/lib.rs (`CheckRunResult`, `Status`, `Check`)
+          - crates/parsers/src/lib.rs (the parser registry — runner dispatches to it)
+          - crates/cache/src/lib.rs (write cached results after each run)
+
+          REQUIRED:
+          - Process spawn via `tokio::process::Command` with
+            `kill_on_drop(true)`. On Unix, set up `pre_exec` to call
+            `setpgid(0, 0)` so the child is the leader of its own process
+            group. On Windows: compile cleanly; process-group kill best-effort.
+          - Capture stdout AND stderr concurrently — one tokio task per stream
+            — into a bounded ring buffer with `max_capture_bytes` (default
+            4MB). When the buffer fills, keep head + tail with a
+            `... <N> bytes truncated ...` marker between them.
+          - Timeouts: per-check (`check.timeout_seconds`) layered with profile
+            total. On expiry: `kill(-pgid, SIGTERM)`, wait briefly (e.g.
+            500ms), then `kill(-pgid, SIGKILL)`. Mark result as `TimedOut`.
+            Exit code 124 propagates upward via the CLI (the runner returns
+            structured CheckRunResults; the CLI maps to exit code).
+          - `{files}` substitution: per-file shell-quote (handle spaces and
+            specials), join with spaces, substitute into the cmd template.
+          - `{files_file}` substitution: write a newline-separated list to a
+            tempfile (use `tempfile`), substitute its path. The check author
+            chooses ONE of these placeholders — never silently substitute the
+            other.
+          - Concurrency-group enforcement: per-group `Arc<Mutex<()>>` lazily
+            created; checks acquire the mutex for the duration of their
+            process. Checks with `concurrency_group: None` skip the mutex.
+          - Parallel execution by default (one tokio task per check, spawn all
+            concurrently); `--no-parallel` serializes (just await each).
+          - Exit-127 / `command not found` stderr → `Skipped` with
+            `skip_reason: "tool not found: <bin>"`. Do NOT propagate as failure.
+          - Working-directory: default repo root; per-check `working_dir`
+            override.
+          - `fail_fast`: cancel still-running checks on first `Failed` result.
+            Use `tokio_util::sync::CancellationToken` or equivalent.
+          - Wire the parser registry: after a process exits, look up the
+            parser by `check.output_format`, parse stdout (with stderr
+            available), populate `result.issues`. On parser error, fall back
+            to raw and capture a `--verbose` diagnostic somewhere (return it
+            via the CheckRunResult or a side channel).
+          - Cache writes: after each result, write to the cache UNLESS:
+            - `--no-cache` is set, or
+            - status is Skipped/TimedOut/Error (only cache Passed/Failed).
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Use small POSIX
+          scripts as fake "tools" for tests: `bash -c 'exit 127'`,
+          `bash -c 'echo hi && exit 1'`, `bash -c 'sleep 99'`,
+          `bash -c 'for i in {1..1000}; do echo "noise $i"; done'`, etc. Cover
+          every Scenario in openspec/changes/implement-v1/specs/execution/spec.md.
+
+          SCOPE: crates/runner/**. DO NOT touch other crates. If parsers or
+          cache crates are missing functionality you need, message back.
+
+          Verify `cargo test -p cerberus-runner` passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+      - title: "agents: claude-code adapter (formatter + transport bundle)"
+        role: agents
+        scope:
+          - crates/agents/**
+        prompt: |
+          Implement the `agents` crate for Cerberus v1: the `claude-code`
+          agent adapter, per ADR-0002. This is the differentiating surface —
+          it's the bundle of (formatter + stdin parsing + stdout envelope +
+          stop-iteration backstop) that makes the agent feedback loop work.
+
+          READ FIRST:
+          - SPEC.md §8 Agent Adapters and Hook Integration (the whole section)
+          - docs/adr/0002-agent-adapter-formatter-split.md
+          - design.md §D8 (non-blocking stdin probe)
+          - openspec/changes/implement-v1/specs/agent-adapters/spec.md (test spec)
+          - openspec/changes/implement-v1/tasks.md §11
+          - crates/core/src/lib.rs (`CheckRunResult`)
+          - crates/formatters/src/lib.rs (the `agent` formatter — you compose it)
+          - crates/sessions/src/lib.rs (stop-iteration counter)
+
+          REQUIRED:
+          - Adapter dispatch table: `--agent <name>` maps to an adapter
+            implementation. v1 contains only `claude-code`. Unknown name →
+            return an error that the CLI maps to exit code 2.
+          - Non-blocking stdin probe (50ms timeout via
+            `tokio::time::timeout`): read stdin if data is present; on empty/
+            timeout fall through. Parse the JSON for `session_id` and
+            `stop_hook_active` keys. Malformed JSON → log a verbose diagnostic
+            and fall through (don't fail the run).
+          - Session-id precedence (returned by the adapter for downstream use):
+            `--session-id` flag → `$CERBERUS_SESSION_ID` → stdin
+            `session_id` → `"default"`.
+          - Decision logic AFTER the runner returns results:
+            - All checks passed → exit 0, no stdout decision JSON, RESET the
+              session's `stop-iterations` to 0.
+            - Any check failed AND counter < `max_stop_iterations`:
+              INCREMENT the counter, emit
+              `{"decision":"block","reason":<agent-formatter text>}` to stdout
+              as a single JSON document, exit 0.
+            - Counter ≥ max_stop_iterations after the failure check:
+              DO NOT emit a decision JSON. Write
+              `Cerberus: gave up after <N> attempts. Final state above.` to
+              stderr. Exit 0. (Agent stops normally.)
+            - stdin `stop_hook_active: true` AND there's no tracked counter
+              (treat as the legacy backstop): exit 0 with no decision JSON.
+          - Compose the `agent` formatter from the formatters crate. Pass the
+            session's touched-files (read via the `sessions` crate) so the
+            formatter can rank + annotate properly.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Cover every Scenario
+          in openspec/changes/implement-v1/specs/agent-adapters/spec.md. For
+          stdin tests, you can inject a custom `AsyncRead` into the adapter
+          rather than touching real stdin — design for that injectability.
+
+          SCOPE: crates/agents/**. DO NOT touch other crates.
+
+          Verify `cargo test -p cerberus-agents` passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID
+
+  - name: "Step 4 — CLI orchestration and end-to-end smoke tests"
+    subtasks:
+      - title: "cli: subcommand wiring, integration smoke tests, release prep"
+        role: cli
+        scope:
+          - crates/cli/**
+        prompt: |
+          Implement the `cli` crate for Cerberus v1: this is the thin
+          orchestration layer that parses args, loads config, resolves
+          session, builds plan, executes (or just prints the plan), and emits
+          via the requested formatter or agent adapter. Then wire up
+          end-to-end smoke tests against a small fixture project.
+
+          READ FIRST:
+          - SPEC.md §7 CLI (subcommands, flags, exit codes)
+          - openspec/changes/implement-v1/specs/cli/spec.md (test spec)
+          - openspec/changes/implement-v1/tasks.md §12, §13, §14
+          - design.md §D9 (the execution-flow order)
+          - All sibling crates' public APIs in crates/*/src/lib.rs — your job
+            is to wire them together.
+
+          REQUIRED:
+
+          1. clap (derive) with subcommands:
+             - `run <profile>` with flags: --files, --changed, --staged,
+               --session-id, --agent, --format, --no-cache, --no-parallel,
+               --timeout, --check, --verbose
+             - `plan <profile>` — same flags as run, but never executes
+             - `list` — list profiles + checks (human + JSON)
+             - `track-file [--file <path>] [--session-id <id>]`
+             - `session-start [--session-id <id>]`
+             - `cache clear`
+             - `cache info`
+          2. `--format` / `--agent` MUTUAL EXCLUSION enforced at clap parse
+             time (use clap's `conflicts_with` attribute).
+          3. Default format selection at runtime: if stdout is a TTY → human;
+             else json (use `is-terminal`).
+          4. Exit code conventions strictly:
+             - 0: all checks passed (or agent adapter handled blocking)
+             - 1: one or more checks failed via the raw `--format` path
+             - 2: configuration error
+             - 3: internal error
+             - 124: total timeout
+          5. Top-level pipeline (see SPEC.md §9 numbered execution flow):
+             parse args → load config → resolve session → resolve files →
+             build plan → (plan-only OR run via runner) → write caches → format
+             → emit to stdout → exit.
+          6. `--verbose` plumbing:
+             - human formatter: append `(cached)` to cached results, show
+               parser-fallback diagnostics
+             - emit cache-hit count + timing summary on stderr
+          7. `cerberus list` rendering: human default, `--format json` available.
+
+          INTEGRATION SMOKE TESTS (tasks.md §13):
+          Build a fixture project at `crates/cli/tests/fixtures/ts-mini/` with:
+          - `package.json` (minimal — just enough that `pnpm eslint` could
+            resolve if it were installed; or use a fake "tool" via a tiny
+            shell script if real eslint isn't available in the test sandbox)
+          - one TypeScript source file with a known lint error
+          - a `.cerberus/config.yaml` defining `quick` and `standard` profiles
+            that use either real eslint OR a fake shell-script tool
+
+          E2E tests to write (use `assert_cmd` + `tempfile`):
+          - `cerberus run quick --format json` → exit 1, JSON has expected issue
+          - `cerberus run quick --agent claude-code` with stdin
+            `{"session_id":"test"}` → exit 0, stdout contains
+            `{"decision":"block",...}`
+          - session lifecycle: session-start, track-file twice, run, then
+            session-start again, assert touched-files log was reset
+          - cache hit: run twice; second run shows cache hits in plan output
+            with `--verbose`
+          - `cerberus plan standard --format json` produces expected JSON
+            without executing any check (use a tool that would fail loudly
+            if invoked — e.g. `exit 99`)
+
+          RELEASE PREP (tasks.md §14):
+          - Verify `cargo build --release` produces a single static binary at
+            `target/release/cerberus`. Run `./target/release/cerberus --help`
+            successfully.
+          - Time `cerberus list` cold-start on a moderate fixture config; aim
+            for ≤50ms (success criterion 2). Note actual timing in your built
+            report. If significantly worse, profile and report findings.
+          - Document any v2 follow-ups you noticed during integration.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start. Cover every Scenario
+          in openspec/changes/implement-v1/specs/cli/spec.md. The integration
+          tests above subsume the smoke-test requirements.
+
+          SCOPE: crates/cli/**. If you need small additions to other crates'
+          public APIs, message the conductor — but prefer to compose what's
+          there.
+
+          Verify `cargo test --workspace` passes before reporting built.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID

@@ -1,0 +1,18 @@
+---
+source: crates/formatters/src/tests.rs
+assertion_line: 362
+expression: out
+---
+❌ ts-lint (3 errors, 1 warning)
+  src/auth/session.ts:42:5  @typescript-eslint/no-unused-vars
+    'token' is declared but never read.
+  src/auth/session.ts:58:12  @typescript-eslint/no-explicit-any
+    Avoid 'any' type.
+  src/api.ts:67:23  @typescript-eslint/no-explicit-any
+    Unexpected any. Specify a different type.
+  src/auth/login.ts:3  @typescript-eslint/explicit-function-return-type
+    Missing return type on function.
+
+  NOTE: src/api.ts, src/auth/login.ts not in this session's touched files. This may be a pre-existing error or a concurrent agent's work. Fix if able; otherwise report back to the user.
+
+Fix the lint errors.

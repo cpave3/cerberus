@@ -1,0 +1,29 @@
+[
+  {
+    "filePath": "src/api.ts",
+    "messages": [
+      {
+        "ruleId": "@typescript-eslint/no-explicit-any",
+        "severity": 2,
+        "message": "Unexpected any. Specify a different type.",
+        "line": 42,
+        "column": 15,
+        "nodeType": "Identifier",
+        "messageId": "unexpectedAny",
+        "endLine": 42,
+        "endColumn": 18,
+        "fix": {
+          "range": [12, 15],
+          "text": "unknown"
+        }
+      }
+    ],
+    "suppressedMessages": [],
+    "errorCount": 1,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 1,
+    "fixableWarningCount": 0,
+    "source": "const x: any = 1;\n"
+  }
+]

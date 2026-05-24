@@ -1,0 +1,7 @@
+---
+source: crates/formatters/src/tests.rs
+expression: out
+---
+✅ ts-lint (passed)
+✅ ts-typecheck (passed)
+All checks passing.

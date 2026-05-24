@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Loud tool — exits with 99 and prints an obvious error if it ever runs
+
+>&2 echo "THIS_TOOL_WAS_EXECUTED_AND_SHOULD_NOT_HAVE_BEEN: exit 99"
+exit 99

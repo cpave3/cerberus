@@ -1,0 +1,2 @@
+src/api.ts(10,5): error TS2322: Type 'string' is not assignable to type 'number'.
+  The expected type comes from property 'count' which is declared here on type 'Props'

@@ -1,0 +1,66 @@
+{
+  "numTotalTestSuites": 3,
+  "numPassedTestSuites": 2,
+  "numFailedTestSuites": 1,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 8,
+  "numPassedTests": 6,
+  "numFailedTests": 2,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "startTime": 1701000000000,
+  "success": false,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["add"],
+          "fullName": "add should sum two numbers",
+          "status": "passed",
+          "title": "should sum two numbers",
+          "duration": 2,
+          "failureMessages": []
+        },
+        {
+          "ancestorTitles": ["add"],
+          "fullName": "add should handle negatives",
+          "status": "failed",
+          "title": "should handle negatives",
+          "duration": 1,
+          "failureMessages": [
+            "expected -5 to be -4",
+            "Error: expected -5 to be -4\n    at /project/src/add.test.ts:12:23"
+          ],
+          "location": {
+            "line": 12,
+            "column": 5
+          }
+        }
+      ],
+      "name": "src/add.test.ts",
+      "startTime": 1701000000001,
+      "endTime": 1701000000005,
+      "status": "failed",
+      "message": "",
+      "summary": ""
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["subtract"],
+          "fullName": "subtract should subtract two numbers",
+          "status": "passed",
+          "title": "should subtract two numbers",
+          "duration": 1,
+          "failureMessages": []
+        }
+      ],
+      "name": "src/subtract.test.ts",
+      "startTime": 1701000000006,
+      "endTime": 1701000000008,
+      "status": "passed",
+      "message": "",
+      "summary": ""
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+---
+source: crates/formatters/src/tests.rs
+expression: out
+---
+❌ ts-lint (1 error)
+  src/main.ts:10:1  prefer-const
+    'x' is never reassigned. Use 'const' instead.
+
+  NOTE: src/main.ts not in this session's touched files. This may be a pre-existing error or a concurrent agent's work. Fix if able; otherwise report back to the user.
+
+❌ ts-typecheck (1 error)
+  src/types.ts:22:15  TS2345
+    Type 'string' is not assignable to type 'number'.
+
+  NOTE: src/types.ts not in this session's touched files. This may be a pre-existing error or a concurrent agent's work. Fix if able; otherwise report back to the user.
+
+✅ ts-test-unit (passed)
+Fix the lint and build errors. Tests are passing.

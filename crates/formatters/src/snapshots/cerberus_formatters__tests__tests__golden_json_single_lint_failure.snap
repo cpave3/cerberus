@@ -1,0 +1,66 @@
+---
+source: crates/formatters/src/tests.rs
+expression: out
+---
+{
+  "cerberus_schema_version": 1,
+  "profile": "standard",
+  "duration_ms": 5000,
+  "files_resolved": [
+    "src/auth/session.ts"
+  ],
+  "results": [
+    {
+      "check_id": "ts-lint",
+      "profile": "standard",
+      "status": "Failed",
+      "skip_reason": null,
+      "duration_ms": 1500,
+      "files_checked": [
+        "src/auth/session.ts",
+        "src/auth/login.ts"
+      ],
+      "issues": [
+        {
+          "file": "src/auth/session.ts",
+          "line": 42,
+          "col": 5,
+          "severity": "error",
+          "message": "'token' is declared but never read.",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "fixable": true
+        },
+        {
+          "file": "src/auth/session.ts",
+          "line": 58,
+          "col": 12,
+          "severity": "error",
+          "message": "Avoid 'any' type.",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "fixable": true
+        },
+        {
+          "file": "src/api.ts",
+          "line": 67,
+          "col": 23,
+          "severity": "error",
+          "message": "Unexpected any. Specify a different type.",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "fixable": true
+        },
+        {
+          "file": "src/auth/login.ts",
+          "line": 3,
+          "col": null,
+          "severity": "warning",
+          "message": "Missing return type on function.",
+          "rule": "@typescript-eslint/explicit-function-return-type",
+          "fixable": false
+        }
+      ],
+      "raw_stdout": "",
+      "raw_stderr": "",
+      "cached": false
+    }
+  ]
+}

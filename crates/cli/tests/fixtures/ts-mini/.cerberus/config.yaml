@@ -1,0 +1,31 @@
+checks:
+  - id: ts-lint
+    match: ["**/*.ts"]
+    cmd: "./tools/fake-eslint --ext .ts {files}"
+    scope: files
+    output_format: eslint-json
+    tags: [lint, typescript, fast]
+  - id: ts-typecheck
+    match: ["**/*.ts"]
+    cmd: "./tools/fake-typecheck"
+    scope: project
+    output_format: raw
+    tags: [build, typescript, slow]
+  - id: loud-failure
+    match: ["**/*"]
+    cmd: "./tools/loud-failure {files}"
+    scope: files
+    output_format: raw
+    tags: [test, loud]
+
+profiles:
+  quick:
+    description: "Fast checks only"
+    tags:
+      include: [fast]
+      exclude: [slow, loud]
+  standard:
+    description: "Standard checks"
+    tags:
+      include: [lint]
+      exclude: [slow, loud]

@@ -1,0 +1,43 @@
+[
+  {
+    "filePath": "src/api.ts",
+    "messages": [
+      {
+        "ruleId": "@typescript-eslint/no-explicit-any",
+        "severity": 2,
+        "message": "Unexpected any. Specify a different type.",
+        "line": 42,
+        "column": 15,
+        "fix": {
+          "range": [12, 15],
+          "text": "unknown"
+        }
+      },
+      {
+        "ruleId": "no-console",
+        "severity": 1,
+        "message": "Unexpected console statement.",
+        "line": 50,
+        "column": 3
+      }
+    ],
+    "errorCount": 1,
+    "warningCount": 1,
+    "fixableErrorCount": 1,
+    "fixableWarningCount": 0
+  },
+  {
+    "filePath": "src/util.ts",
+    "messages": [
+      {
+        "ruleId": "no-unused-vars",
+        "severity": 1,
+        "message": "'foo' is assigned a value but never used.",
+        "line": 5,
+        "column": 7
+      }
+    ],
+    "errorCount": 0,
+    "warningCount": 1
+  }
+]

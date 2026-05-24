@@ -1,0 +1,99 @@
+swarm:
+  parent_task_id: "o0f1ft8x"
+  working_dir: "/home/cameron/Projects/cerberus"
+  summary: |
+    The original runner worker (st-10dad65211) was killed by the user because
+    its test suite hung. The hang is in `crates/runner/src/capture.rs`'s
+    `capture_empty` test: it binds the writer to `_writer` which keeps the
+    writer alive (the leading underscore suppresses unused-variable warnings
+    but does NOT shorten the binding's lifetime). `capture_stream` then loops
+    forever waiting for EOF that never comes.
+
+    Most of the runner code IS already in place under crates/runner/src/
+    (capture.rs, process.rs, runner.rs, substitution.rs, lib.rs — ~3000 lines
+    across 24 written tests). The new worker should NOT start from scratch.
+    They should fix the hang, audit the rest of the runner for similar issues,
+    fill any remaining gaps against the execution spec, and verify the full
+    workspace test suite passes within a hard 60s wall-clock.
+
+steps:
+  - name: "Step 2b — Fix and verify the runner crate"
+    subtasks:
+      - title: "runner: fix hung test, audit, verify"
+        role: runner-fix
+        scope:
+          - crates/runner/**
+        prompt: |
+          A previous worker built the `cerberus-runner` crate but its test
+          suite hangs. Your job is to fix the hang, audit the rest of the
+          crate for similar issues, fill any remaining gaps against the
+          execution spec, and verify the workspace test suite passes.
+
+          DO NOT start over. The existing implementation under
+          crates/runner/src/ is substantial (~3000 lines across 24 tests):
+          - capture.rs    — ring buffer capture, shell_quote
+          - process.rs    — process spawn, kill, setpgid
+          - runner.rs     — orchestration, concurrency groups, fail_fast
+          - substitution.rs — {files} / {files_file} substitution
+          - lib.rs        — public API
+
+          READ FIRST:
+          - SPEC.md §9 "Process management" + "{files} substitution"
+          - openspec/changes/implement-v1/specs/execution/spec.md
+          - openspec/changes/implement-v1/tasks.md §10
+          - The existing source files above.
+
+          THE KNOWN BUG:
+          crates/runner/src/capture.rs:138 — `capture_empty` test binds the
+          writer to `_writer`. The leading underscore silences the unused
+          warning but does NOT drop the writer early. The writer is held
+          alive until end-of-function, so `capture_stream(reader, ...)` loops
+          forever waiting for EOF.
+
+          Fix it like:
+
+              #[tokio::test]
+              async fn capture_empty() {
+                  let (writer, reader) = tokio::io::duplex(64);
+                  drop(writer);
+                  let cap = capture_stream(reader, 1024).await;
+                  assert_eq!(cap, "");
+              }
+
+          AUDIT TASKS:
+          1. After the capture_empty fix, scan EVERY other test in the crate
+             for similar issues (held writers, held child handles, awaits on
+             channels with no closer, sleeps without timeouts). The hang
+             could mask other hangs. Fix them.
+          2. Also fix the unused-`mut` warning at runner.rs:98 (remove `mut`).
+          3. Confirm the crate covers every Scenario in
+             openspec/changes/implement-v1/specs/execution/spec.md. If any
+             scenario lacks coverage, add tests (use small POSIX shell
+             commands: `bash -c 'exit 127'`, `bash -c 'echo x; exit 1'`,
+             `bash -c 'sleep 99'`, etc.). Each test that spawns processes
+             MUST have a tokio::time::timeout wrapper to fail fast if
+             something hangs.
+          4. Confirm concurrency-group serialization works — write at least
+             one test that spawns two checks with the same concurrency_group
+             and asserts they ran serially (e.g. via a file lock check or
+             timestamp ordering).
+
+          VERIFICATION (hard requirement before built):
+          Run all of these and they MUST complete cleanly:
+
+              timeout 60 cargo test -p cerberus-runner -- --test-threads=1
+              timeout 60 cargo test -p cerberus-runner            # default parallelism
+              cargo build --workspace
+              cargo test --workspace                              # all crates green
+
+          If `cargo test -p cerberus-runner` ever exceeds the 60s timeout,
+          you have another hang — find and fix it before reporting built. Do
+          not skip or ignore tests with `#[ignore]` to bypass hangs.
+
+          TDD: Invoke `Skill(skill: "tdd")` at the start so further additions
+          follow the red-green-refactor cycle. The existing tests are your
+          baseline; add red tests before any new behavior.
+
+          SCOPE: crates/runner/**. DO NOT touch other crates.
+
+          When done, run: legato swarm built $LEGATO_SUBTASK_ID

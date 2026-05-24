@@ -1,0 +1,1 @@
+{"reason":"compiler-message","message":{"level":"warning","spans":[{"file_name":"src/lib.rs","line_start":3,"column_start":5,"is_primary":true}],"message":"unused variable: 'x'","code":{"code":"clippy::unused_variables"}}}

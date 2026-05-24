@@ -1,0 +1,32 @@
+[package]
+name = "cerberus-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "cerberus"
+path = "src/main.rs"
+
+[dependencies]
+cerberus-core = { path = "../core" }
+cerberus-config = { path = "../config" }
+cerberus-runner = { path = "../runner" }
+cerberus-parsers = { path = "../parsers" }
+cerberus-files = { path = "../files" }
+cerberus-cache = { path = "../cache" }
+cerberus-sessions = { path = "../sessions" }
+cerberus-planning = { path = "../planning" }
+cerberus-formatters = { path = "../formatters" }
+cerberus-agents = { path = "../agents" }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+is-terminal = { workspace = true }
+tempfile = "3"
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"

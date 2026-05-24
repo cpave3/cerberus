@@ -1,0 +1,38 @@
+---
+source: crates/formatters/src/tests.rs
+expression: out
+---
+{
+  "cerberus_schema_version": 1,
+  "profile": "quick",
+  "duration_ms": 1000,
+  "files_resolved": [],
+  "results": [
+    {
+      "check_id": "ts-lint",
+      "profile": "quick",
+      "status": "Passed",
+      "skip_reason": null,
+      "duration_ms": 1200,
+      "files_checked": [
+        "src/main.ts"
+      ],
+      "issues": [],
+      "raw_stdout": "",
+      "raw_stderr": "",
+      "cached": false
+    },
+    {
+      "check_id": "ts-typecheck",
+      "profile": "quick",
+      "status": "Passed",
+      "skip_reason": null,
+      "duration_ms": 3400,
+      "files_checked": [],
+      "issues": [],
+      "raw_stdout": "",
+      "raw_stderr": "",
+      "cached": false
+    }
+  ]
+}

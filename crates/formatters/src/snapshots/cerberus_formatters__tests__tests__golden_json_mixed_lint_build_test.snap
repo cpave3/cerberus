@@ -1,0 +1,75 @@
+---
+source: crates/formatters/src/tests.rs
+expression: out
+---
+{
+  "cerberus_schema_version": 1,
+  "profile": "standard",
+  "duration_ms": 9300,
+  "files_resolved": [
+    "src/main.ts",
+    "src/types.ts"
+  ],
+  "results": [
+    {
+      "check_id": "ts-lint",
+      "profile": "standard",
+      "status": "Failed",
+      "skip_reason": null,
+      "duration_ms": 1200,
+      "files_checked": [
+        "src/main.ts"
+      ],
+      "issues": [
+        {
+          "file": "src/main.ts",
+          "line": 10,
+          "col": 1,
+          "severity": "error",
+          "message": "'x' is never reassigned. Use 'const' instead.",
+          "rule": "prefer-const",
+          "fixable": true
+        }
+      ],
+      "raw_stdout": "",
+      "raw_stderr": "",
+      "cached": false
+    },
+    {
+      "check_id": "ts-typecheck",
+      "profile": "standard",
+      "status": "Failed",
+      "skip_reason": null,
+      "duration_ms": 3100,
+      "files_checked": [],
+      "issues": [
+        {
+          "file": "src/types.ts",
+          "line": 22,
+          "col": 15,
+          "severity": "error",
+          "message": "Type 'string' is not assignable to type 'number'.",
+          "rule": "TS2345",
+          "fixable": false
+        }
+      ],
+      "raw_stdout": "",
+      "raw_stderr": "",
+      "cached": false
+    },
+    {
+      "check_id": "ts-test-unit",
+      "profile": "standard",
+      "status": "Passed",
+      "skip_reason": null,
+      "duration_ms": 5000,
+      "files_checked": [
+        "src/main.ts"
+      ],
+      "issues": [],
+      "raw_stdout": "Tests: 12 passed, 12 total",
+      "raw_stderr": "",
+      "cached": false
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake typecheck — outputs nothing for "project" scope and passes
+echo "typecheck ok"
+exit 0
