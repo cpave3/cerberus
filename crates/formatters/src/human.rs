@@ -50,7 +50,11 @@ fn render_result(result: &CheckRunResult, out: &mut String, color: bool, opts: &
             }
         }
         Status::Failed | Status::Error | Status::TimedOut => {
-            let symbol = if color { "✗".red().to_string() } else { "✗".into() };
+            let symbol = if color {
+                "✗".red().to_string()
+            } else {
+                "✗".into()
+            };
             let suffix = if opts.verbose && result.cached {
                 " (cached)"
             } else {
@@ -59,11 +63,12 @@ fn render_result(result: &CheckRunResult, out: &mut String, color: bool, opts: &
             let _ = writeln!(out, "{} {}{}", symbol, check_label, suffix);
         }
         Status::Skipped => {
-            let symbol = if color { "⊘".yellow().to_string() } else { "⊘".into() };
-            let reason = result
-                .skip_reason
-                .as_deref()
-                .unwrap_or("skipped");
+            let symbol = if color {
+                "⊘".yellow().to_string()
+            } else {
+                "⊘".into()
+            };
+            let reason = result.skip_reason.as_deref().unwrap_or("skipped");
             let _ = writeln!(out, "{} {} — {}", symbol, check_label, reason);
         }
     }

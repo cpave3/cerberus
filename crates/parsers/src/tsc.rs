@@ -113,14 +113,18 @@ mod tests {
 
     #[test]
     fn single_error_parsed() {
-        let out = "src/api.ts(67,23): error TS2345: Argument of type 'X' is not assignable to 'Y'.\n";
+        let out =
+            "src/api.ts(67,23): error TS2345: Argument of type 'X' is not assignable to 'Y'.\n";
         let issues = parser().parse(out, "").unwrap();
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].file, PathBuf::from("src/api.ts"));
         assert_eq!(issues[0].line, Some(67));
         assert_eq!(issues[0].col, Some(23));
         assert_eq!(issues[0].severity, Severity::Error);
-        assert_eq!(issues[0].message, "Argument of type 'X' is not assignable to 'Y'.");
+        assert_eq!(
+            issues[0].message,
+            "Argument of type 'X' is not assignable to 'Y'."
+        );
         assert_eq!(issues[0].rule, Some("TS2345".into()));
     }
 

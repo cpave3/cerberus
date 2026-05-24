@@ -1,4 +1,7 @@
 #[cfg(test)]
+// The inner `mod tests` name is part of the recorded insta snapshot paths
+// (`cerberus_formatters__tests__tests__golden_*.snap`). Renaming breaks them.
+#[allow(clippy::module_inception)]
 mod tests {
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
@@ -17,8 +20,13 @@ mod tests {
     #[test]
     fn json_formatter_is_valid_and_complete() {
         let results = single_lint_failure();
-        let out = format_json("standard", 5000, &[PathBuf::from("src/auth/session.ts")], &results)
-            .unwrap();
+        let out = format_json(
+            "standard",
+            5000,
+            &[PathBuf::from("src/auth/session.ts")],
+            &results,
+        )
+        .unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert_eq!(parsed["profile"], "standard");
         assert_eq!(parsed["duration_ms"], 5000);
@@ -35,7 +43,10 @@ mod tests {
         let out = format_json("standard", 1000, &[], &results).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
         let first = &parsed["results"][0];
-        assert_eq!(first["raw_stdout"], "running 3 tests\ntest it_works ... ok\ntest it_fails ... FAILED\ntest another ... ok");
+        assert_eq!(
+            first["raw_stdout"],
+            "running 3 tests\ntest it_works ... ok\ntest it_fails ... FAILED\ntest another ... ok"
+        );
         assert!(first["raw_stderr"].as_str().unwrap().contains("failures:"));
     }
 
@@ -286,8 +297,16 @@ mod tests {
         let touched = default_touched_files();
         let opts = AgentOptions::new(&touched, &tags);
         let out = format_agent(&results, opts);
-        assert!(out.contains("Fix the lint, build, and test errors."), "expected well-known order but got:\n{}", out);
-        assert!(!out.contains("passing"), "should not contain passing clause but got:\n{}", out);
+        assert!(
+            out.contains("Fix the lint, build, and test errors."),
+            "expected well-known order but got:\n{}",
+            out
+        );
+        assert!(
+            !out.contains("passing"),
+            "should not contain passing clause but got:\n{}",
+            out
+        );
     }
 
     // ------------------------------------------------------------------
@@ -400,10 +419,7 @@ mod tests {
         let out = format_json(
             "standard",
             9300,
-            &[
-                PathBuf::from("src/main.ts"),
-                PathBuf::from("src/types.ts"),
-            ],
+            &[PathBuf::from("src/main.ts"), PathBuf::from("src/types.ts")],
             &results,
         )
         .unwrap();

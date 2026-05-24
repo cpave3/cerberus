@@ -4,8 +4,8 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cerberus_core::{Check, Issue, Severity, Status};
 use cerberus_core::CheckRunResult;
+use cerberus_core::{Check, Issue, Severity, Status};
 use cerberus_parsers::ParserRegistry;
 use tokio::process::Command;
 use tokio::sync::Mutex;

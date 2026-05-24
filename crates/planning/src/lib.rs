@@ -43,8 +43,7 @@ pub fn build_plan(ctx: &PlanContext<'_>) -> Plan {
     // First, filter the resolved set to files matching at least one
     // check. This is already done by the caller in most cases, but
     // re-doing it here is harmless and makes the crate self-contained.
-    let relevant_files: Vec<PathBuf> =
-        filter_by_check_globs(ctx.resolved_files, ctx.profile);
+    let relevant_files: Vec<PathBuf> = filter_by_check_globs(ctx.resolved_files, ctx.profile);
 
     let mut entries: Vec<PlanEntry> = Vec::with_capacity(ctx.profile.len());
 
@@ -68,7 +67,9 @@ pub fn build_plan(ctx: &PlanContext<'_>) -> Plan {
             CacheStatus::Bypassed
         } else {
             match ctx.cache.lookup(&cache_key) {
-                Some(result) => CacheStatus::Hit { result: Box::new(result) },
+                Some(result) => CacheStatus::Hit {
+                    result: Box::new(result),
+                },
                 None => CacheStatus::Miss,
             }
         };
@@ -99,7 +100,9 @@ fn compute_cache_key(files: &[PathBuf], cmd: &str, config_hash: &str) -> String 
 ///
 /// Returns a map from group name → entries, plus a separate list of
 /// entries with `concurrency_group: None`.
-pub fn group_by_concurrency(entries: &[PlanEntry]) -> (BTreeMap<String, Vec<PlanEntry>>, Vec<PlanEntry>) {
+pub fn group_by_concurrency(
+    entries: &[PlanEntry],
+) -> (BTreeMap<String, Vec<PlanEntry>>, Vec<PlanEntry>) {
     let mut groups: BTreeMap<String, Vec<PlanEntry>> = BTreeMap::new();
     let mut free: Vec<PlanEntry> = Vec::new();
 
@@ -263,7 +266,7 @@ mod tests {
         let file_a = tmp_dir.path().join("a.ts");
         fs::write(&file_a, "a").unwrap();
 
-        let files = drop_deleted(&vec![file_a.clone()]);
+        let files = drop_deleted(std::slice::from_ref(&file_a));
 
         let ctx = PlanContext {
             profile: &checks,
@@ -293,7 +296,7 @@ mod tests {
         let tmp_dir = TempDir::new().unwrap();
         let file_rust = tmp_dir.path().join("foo.rs");
         fs::write(&file_rust, "fn main() {}").unwrap();
-        let files = drop_deleted(&vec![file_rust]);
+        let files = drop_deleted(&[file_rust]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -326,7 +329,7 @@ mod tests {
         let tmp_dir = TempDir::new().unwrap();
         let file_ts = tmp_dir.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -358,7 +361,7 @@ mod tests {
         let tmp_dir = TempDir::new().unwrap();
         let file_rs = tmp_dir.path().join("foo.rs");
         fs::write(&file_rs, "fn main() {}").unwrap();
-        let files = drop_deleted(&vec![file_rs]);
+        let files = drop_deleted(&[file_rs]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -392,7 +395,7 @@ mod tests {
         let file_ts = tmp_dir.path().join("foo.ts");
         fs::write(&file_rs, "fn main() {}").unwrap();
         fs::write(&file_ts, "let x = 1;").unwrap();
-        let files = drop_deleted(&vec![file_rs, file_ts]);
+        let files = drop_deleted(&[file_rs, file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -422,7 +425,7 @@ mod tests {
         let tmp_dir = TempDir::new().unwrap();
         let file_ts = tmp_dir.path().join("foo.ts");
         fs::write(&file_ts, "let x = 1;").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -450,9 +453,9 @@ mod tests {
         let file = tmp.path().join("a.ts");
         fs::write(&file, "alpha").unwrap();
 
-        let key1 = compute_cache_key(&vec![file.clone()], "cmd", "cfg");
+        let key1 = compute_cache_key(std::slice::from_ref(&file), "cmd", "cfg");
         fs::write(&file, "beta").unwrap();
-        let key2 = compute_cache_key(&vec![file], "cmd", "cfg");
+        let key2 = compute_cache_key(&[file], "cmd", "cfg");
 
         assert_ne!(key1, key2);
     }
@@ -467,8 +470,8 @@ mod tests {
         let file = tmp.path().join("a.ts");
         fs::write(&file, "alpha").unwrap();
 
-        let key1 = compute_cache_key(&vec![file.clone()], "cmd-a", "cfg");
-        let key2 = compute_cache_key(&vec![file], "cmd-b", "cfg");
+        let key1 = compute_cache_key(std::slice::from_ref(&file), "cmd-a", "cfg");
+        let key2 = compute_cache_key(&[file], "cmd-b", "cfg");
 
         assert_ne!(key1, key2);
     }
@@ -479,17 +482,17 @@ mod tests {
 
     #[test]
     fn pass_cache_hit_sets_status() {
-        let (tmp_dir, cache) = make_cache();
+        let (_tmp, cache) = make_cache();
 
         let checks = vec![ts_check("ts-lint", Scope::Files)];
 
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "content").unwrap();
-        let files = drop_deleted(&vec![file_ts.clone()]);
+        let files = drop_deleted(std::slice::from_ref(&file_ts));
 
         // Pre-populate the cache
-        let key = compute_cache_key(&vec![file_ts], "eslint {files}", "hash1");
+        let key = compute_cache_key(&[file_ts], "eslint {files}", "hash1");
         let stored = CheckRunResult {
             check_id: "ts-lint".into(),
             profile: "quick".into(),
@@ -549,7 +552,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -577,7 +580,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -651,7 +654,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -679,7 +682,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -709,7 +712,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -739,7 +742,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,
@@ -768,7 +771,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let file_ts = tmp.path().join("foo.ts");
         fs::write(&file_ts, "x").unwrap();
-        let files = drop_deleted(&vec![file_ts]);
+        let files = drop_deleted(&[file_ts]);
 
         let ctx = PlanContext {
             profile: &checks,

@@ -21,9 +21,7 @@ pub fn apply(cmd: &str, files: &[PathBuf]) -> Result<(String, Option<tempfile::T
     let has_files_file = cmd.contains(FILES_FILE_PLACEHOLDER);
 
     if has_files && has_files_file {
-        bail!(
-            "cmd contains both {{files}} and {{files_file}}; use only one"
-        );
+        bail!("cmd contains both {{files}} and {{files_file}}; use only one");
     }
 
     if !has_files && !has_files_file {
@@ -62,9 +60,7 @@ pub fn apply(cmd: &str, files: &[PathBuf]) -> Result<(String, Option<tempfile::T
 /// placeholders.
 pub fn validate_no_placeholders(cmd: &str) -> Result<()> {
     if cmd.contains(FILES_PLACEHOLDER) || cmd.contains(FILES_FILE_PLACEHOLDER) {
-        bail!(
-            "project-scoped check cmd contains {{files}} or {{files_file}}"
-        );
+        bail!("project-scoped check cmd contains {{files}} or {{files_file}}");
     }
     Ok(())
 }

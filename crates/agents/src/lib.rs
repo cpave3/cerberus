@@ -46,6 +46,7 @@ impl AgentAdapter {
     /// Run the adapter after the runner has produced results.
     ///
     /// Returns the exit code and whether a decision JSON was emitted.
+    #[allow(clippy::too_many_arguments)]
     pub fn run(
         &self,
         results: &[CheckRunResult],
@@ -57,10 +58,15 @@ impl AgentAdapter {
         stderr: &mut dyn Write,
     ) -> anyhow::Result<AdapterOutcome> {
         match self {
-            AgentAdapter::ClaudeCode => {
-                run_claude_code_adapter(results, session, settings, check_tags, stdin_payload, stdout, stderr)
-            }
+            AgentAdapter::ClaudeCode => run_claude_code_adapter(
+                results,
+                session,
+                settings,
+                check_tags,
+                stdin_payload,
+                stdout,
+                stderr,
+            ),
         }
     }
 }
-

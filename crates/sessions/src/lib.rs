@@ -60,7 +60,7 @@ impl Session {
     }
 
     fn ensure_dir(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.path())
+        std::fs::create_dir_all(self.path())
             .with_context(|| format!("creating session directory {}", self.path().display()))?;
         Ok(())
     }
@@ -106,11 +106,13 @@ impl Session {
                 let entry = entry?;
                 let meta = entry.metadata()?;
                 if meta.is_file() {
-                    std::fs::remove_file(entry.path())
-                        .with_context(|| format!("removing cache entry {}", entry.path().display()))?;
+                    std::fs::remove_file(entry.path()).with_context(|| {
+                        format!("removing cache entry {}", entry.path().display())
+                    })?;
                 } else if meta.is_dir() {
-                    std::fs::remove_dir_all(entry.path())
-                        .with_context(|| format!("removing cache dir {}", entry.path().display()))?;
+                    std::fs::remove_dir_all(entry.path()).with_context(|| {
+                        format!("removing cache dir {}", entry.path().display())
+                    })?;
                 }
             }
         }
@@ -164,8 +166,8 @@ impl Session {
     }
 
     fn extract_paths_from_reader<R: BufRead>(reader: R) -> Result<Vec<String>> {
-        let payload: serde_json::Value = serde_json::from_reader(reader)
-            .context("parsing JSON from stdin")?;
+        let payload: serde_json::Value =
+            serde_json::from_reader(reader).context("parsing JSON from stdin")?;
 
         let mut paths = Vec::new();
 
@@ -354,7 +356,10 @@ mod tests {
         sess.start().unwrap();
 
         let files = sess.read_touched_files().unwrap();
-        assert!(files.is_empty(), "touched-files should be empty after start");
+        assert!(
+            files.is_empty(),
+            "touched-files should be empty after start"
+        );
 
         let count = sess.read_stop_iterations().unwrap();
         assert_eq!(count, 0, "stop-iterations should be reset to 0");
@@ -363,7 +368,10 @@ mod tests {
             .unwrap()
             .filter_map(|e| e.ok())
             .collect();
-        assert!(cache_entries.is_empty(), "cache should be empty after start");
+        assert!(
+            cache_entries.is_empty(),
+            "cache should be empty after start"
+        );
     }
 
     #[test]
@@ -392,7 +400,10 @@ mod tests {
         sess.track_file("src/b.ts").unwrap();
 
         let files = sess.read_touched_files().unwrap();
-        assert_eq!(files, vec![PathBuf::from("src/a.ts"), PathBuf::from("src/b.ts")]);
+        assert_eq!(
+            files,
+            vec![PathBuf::from("src/a.ts"), PathBuf::from("src/b.ts")]
+        );
     }
 
     #[test]
@@ -405,7 +416,10 @@ mod tests {
         sess.track_file("src/a.ts").unwrap();
 
         let files = sess.read_touched_files().unwrap();
-        assert_eq!(files, vec![PathBuf::from("src/a.ts"), PathBuf::from("src/b.ts")]);
+        assert_eq!(
+            files,
+            vec![PathBuf::from("src/a.ts"), PathBuf::from("src/b.ts")]
+        );
     }
 
     // ------------------------------------------------------------------
@@ -441,11 +455,15 @@ mod tests {
         let (_tmp, sess) = make_session();
         sess.start().unwrap();
 
-        let json = r#"{"tool_input": {"edits": [{"file_path": "src/a.ts"}, {"file_path": "src/b.ts"}]}}"#;
+        let json =
+            r#"{"tool_input": {"edits": [{"file_path": "src/a.ts"}, {"file_path": "src/b.ts"}]}}"#;
         sess.track_file_from_reader(json.as_bytes()).unwrap();
 
         let files = sess.read_touched_files().unwrap();
-        assert_eq!(files, vec![PathBuf::from("src/a.ts"), PathBuf::from("src/b.ts")]);
+        assert_eq!(
+            files,
+            vec![PathBuf::from("src/a.ts"), PathBuf::from("src/b.ts")]
+        );
     }
 
     #[test]

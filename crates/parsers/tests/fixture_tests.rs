@@ -24,8 +24,14 @@ fn eslint_json_single_error() {
     assert_eq!(issues[0].line, Some(42));
     assert_eq!(issues[0].col, Some(15));
     assert_eq!(issues[0].severity, Severity::Error);
-    assert_eq!(issues[0].message, "Unexpected any. Specify a different type.");
-    assert_eq!(issues[0].rule, Some("@typescript-eslint/no-explicit-any".into()));
+    assert_eq!(
+        issues[0].message,
+        "Unexpected any. Specify a different type."
+    );
+    assert_eq!(
+        issues[0].rule,
+        Some("@typescript-eslint/no-explicit-any".into())
+    );
     assert!(issues[0].fixable);
 }
 
@@ -108,7 +114,9 @@ fn raw_parser_always_empty() {
 #[test]
 fn unknown_format_falls_back_to_raw() {
     let reg = ParserRegistry::new();
-    let issues = reg.parse(Some("not-a-real-parser"), "raw text", "").unwrap();
+    let issues = reg
+        .parse(Some("not-a-real-parser"), "raw text", "")
+        .unwrap();
     assert!(issues.is_empty());
 }
 

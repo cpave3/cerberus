@@ -57,14 +57,11 @@ pub async fn run_plan(
         };
 
         // Cached or pre-skipped entries are emitted immediately.
-        match &entry.cache_status {
-            cerberus_core::CacheStatus::Hit { result, .. } => {
-                let mut cached = (**result).clone();
-                cached.cached = true;
-                results.push(cached);
-                continue;
-            }
-            _ => {}
+        if let cerberus_core::CacheStatus::Hit { result, .. } = &entry.cache_status {
+            let mut cached = (**result).clone();
+            cached.cached = true;
+            results.push(cached);
+            continue;
         }
         if entry.skip_reason.is_some() {
             let mut r = fake_result(&check.id, opts);
@@ -126,7 +123,10 @@ pub async fn run_plan(
         // In serial mode, we already awaited; if we've broken due to
         // fail_fast, stop. (The cancel above will affect any already-
         // spawned parallel children; serial doesn't have others.)
-        if mode == ExecutionMode::Serial && fail_fast && results.last().unwrap().status == Status::Failed {
+        if mode == ExecutionMode::Serial
+            && fail_fast
+            && results.last().unwrap().status == Status::Failed
+        {
             break;
         }
     }
@@ -157,8 +157,8 @@ fn fake_result(check_id: &str, opts: &RunOptions) -> CheckRunResult {
 mod tests {
     use super::*;
     use cerberus_cache::CachePolicy;
-    use cerberus_core::PlanEntry;
     use cerberus_core::CacheStatus;
+    use cerberus_core::PlanEntry;
     use std::collections::HashMap;
     use std::path::PathBuf;
     use tokio::time::{timeout, Duration};
@@ -225,7 +225,16 @@ mod tests {
                 no_cache: true,
             };
 
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Serial, false, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Serial,
+                false,
+                &opts,
+            )
+            .await;
             assert_eq!(results.len(), 2);
             assert_eq!(results[0].check_id, "a");
             assert_eq!(results[1].check_id, "b");
@@ -290,7 +299,16 @@ mod tests {
                 no_cache: true,
             };
 
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Parallel, false, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Parallel,
+                false,
+                &opts,
+            )
+            .await;
             assert_eq!(results.len(), 2);
             assert!(results.iter().all(|r| r.status == Status::Passed));
         });
@@ -343,13 +361,24 @@ mod tests {
                 no_cache: true,
             };
 
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Parallel, true, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Parallel,
+                true,
+                &opts,
+            )
+            .await;
             assert_eq!(results.len(), 2);
             let failed = results.iter().find(|r| r.status == Status::Failed);
             let skipped = results.iter().find(|r| r.status == Status::Skipped);
             assert!(failed.is_some(), "expected one Failed");
-            assert!(skipped.is_some() || results.iter().any(|r| r.status == Status::TimedOut),
-                "expected remaining to be cancelled or timed out");
+            assert!(
+                skipped.is_some() || results.iter().any(|r| r.status == Status::TimedOut),
+                "expected remaining to be cancelled or timed out"
+            );
         });
     }
 
@@ -389,7 +418,16 @@ mod tests {
                 no_cache: true,
             };
 
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Serial, false, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Serial,
+                false,
+                &opts,
+            )
+            .await;
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].status, Status::Skipped);
             assert_eq!(
@@ -437,11 +475,23 @@ mod tests {
                 no_cache: true,
             };
 
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Serial, false, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Serial,
+                false,
+                &opts,
+            )
+            .await;
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].status, Status::TimedOut);
-            assert!(results[0].duration_ms >= 900 && results[0].duration_ms <= 2500,
-                "duration_ms = {}", results[0].duration_ms);
+            assert!(
+                results[0].duration_ms >= 900 && results[0].duration_ms <= 2500,
+                "duration_ms = {}",
+                results[0].duration_ms
+            );
         });
     }
 
@@ -497,7 +547,16 @@ mod tests {
             };
 
             let t0 = Instant::now();
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Parallel, false, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Parallel,
+                false,
+                &opts,
+            )
+            .await;
             let elapsed = t0.elapsed();
 
             assert_eq!(results.len(), 2);
@@ -540,7 +599,10 @@ mod tests {
             // 1000 lines of noise, each ~50 bytes = ~50KB; cap is 512 bytes
             checks.insert(
                 "a".into(),
-                make_check("a", "bash -c 'for i in {1..1000}; do echo \"noise $i $(seq 1 20)\"; done; exit 0'"),
+                make_check(
+                    "a",
+                    "bash -c 'for i in {1..1000}; do echo \"noise $i $(seq 1 20)\"; done; exit 0'",
+                ),
             );
 
             let opts = RunOptions {
@@ -552,10 +614,23 @@ mod tests {
                 no_cache: true,
             };
 
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Serial, false, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Serial,
+                false,
+                &opts,
+            )
+            .await;
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].status, Status::Passed);
-            assert!(results[0].raw_stdout.contains("truncated"), "stdout: {}", results[0].raw_stdout);
+            assert!(
+                results[0].raw_stdout.contains("truncated"),
+                "stdout: {}",
+                results[0].raw_stdout
+            );
         });
     }
 
@@ -584,10 +659,7 @@ mod tests {
             };
 
             let mut checks = HashMap::new();
-            checks.insert(
-                "a".into(),
-                make_check("a", "cat {files}"),
-            );
+            checks.insert("a".into(), make_check("a", "cat {files}"));
 
             let file_b = tmp.path().join("b with spaces.ts");
             std::fs::write(&file_b, "substitution-marker").unwrap();
@@ -601,9 +673,22 @@ mod tests {
                 no_cache: true,
             };
 
-            let results = run_plan(&plan, &checks, &registry, &cache, ExecutionMode::Serial, false, &opts).await;
+            let results = run_plan(
+                &plan,
+                &checks,
+                &registry,
+                &cache,
+                ExecutionMode::Serial,
+                false,
+                &opts,
+            )
+            .await;
             assert_eq!(results.len(), 1);
-            assert!(results[0].raw_stdout.contains("substitution-marker"), "stdout: {}", results[0].raw_stdout);
+            assert!(
+                results[0].raw_stdout.contains("substitution-marker"),
+                "stdout: {}",
+                results[0].raw_stdout
+            );
         });
     }
 }

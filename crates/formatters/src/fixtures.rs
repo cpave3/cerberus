@@ -37,60 +37,58 @@ pub fn all_pass() -> Vec<CheckRunResult> {
 
 /// Single lint failure with multiple issues (some on touched files, some not).
 pub fn single_lint_failure() -> Vec<CheckRunResult> {
-    vec![
-        CheckRunResult {
-            check_id: "ts-lint".into(),
-            profile: "standard".into(),
-            status: Status::Failed,
-            skip_reason: None,
-            duration_ms: 1500,
-            files_checked: vec![
-                PathBuf::from("src/auth/session.ts"),
-                PathBuf::from("src/auth/login.ts"),
-            ],
-            issues: vec![
-                Issue {
-                    file: PathBuf::from("src/auth/session.ts"),
-                    line: Some(42),
-                    col: Some(5),
-                    severity: Severity::Error,
-                    message: "'token' is declared but never read.".into(),
-                    rule: Some("@typescript-eslint/no-unused-vars".into()),
-                    fixable: true,
-                },
-                Issue {
-                    file: PathBuf::from("src/auth/session.ts"),
-                    line: Some(58),
-                    col: Some(12),
-                    severity: Severity::Error,
-                    message: "Avoid 'any' type.".into(),
-                    rule: Some("@typescript-eslint/no-explicit-any".into()),
-                    fixable: true,
-                },
-                Issue {
-                    file: PathBuf::from("src/api.ts"),
-                    line: Some(67),
-                    col: Some(23),
-                    severity: Severity::Error,
-                    message: "Unexpected any. Specify a different type.".into(),
-                    rule: Some("@typescript-eslint/no-explicit-any".into()),
-                    fixable: true,
-                },
-                Issue {
-                    file: PathBuf::from("src/auth/login.ts"),
-                    line: Some(3),
-                    col: None,
-                    severity: Severity::Warning,
-                    message: "Missing return type on function.".into(),
-                    rule: Some("@typescript-eslint/explicit-function-return-type".into()),
-                    fixable: false,
-                },
-            ],
-            raw_stdout: "".into(),
-            raw_stderr: "".into(),
-            cached: false,
-        },
-    ]
+    vec![CheckRunResult {
+        check_id: "ts-lint".into(),
+        profile: "standard".into(),
+        status: Status::Failed,
+        skip_reason: None,
+        duration_ms: 1500,
+        files_checked: vec![
+            PathBuf::from("src/auth/session.ts"),
+            PathBuf::from("src/auth/login.ts"),
+        ],
+        issues: vec![
+            Issue {
+                file: PathBuf::from("src/auth/session.ts"),
+                line: Some(42),
+                col: Some(5),
+                severity: Severity::Error,
+                message: "'token' is declared but never read.".into(),
+                rule: Some("@typescript-eslint/no-unused-vars".into()),
+                fixable: true,
+            },
+            Issue {
+                file: PathBuf::from("src/auth/session.ts"),
+                line: Some(58),
+                col: Some(12),
+                severity: Severity::Error,
+                message: "Avoid 'any' type.".into(),
+                rule: Some("@typescript-eslint/no-explicit-any".into()),
+                fixable: true,
+            },
+            Issue {
+                file: PathBuf::from("src/api.ts"),
+                line: Some(67),
+                col: Some(23),
+                severity: Severity::Error,
+                message: "Unexpected any. Specify a different type.".into(),
+                rule: Some("@typescript-eslint/no-explicit-any".into()),
+                fixable: true,
+            },
+            Issue {
+                file: PathBuf::from("src/auth/login.ts"),
+                line: Some(3),
+                col: None,
+                severity: Severity::Warning,
+                message: "Missing return type on function.".into(),
+                rule: Some("@typescript-eslint/explicit-function-return-type".into()),
+                fixable: false,
+            },
+        ],
+        raw_stdout: "".into(),
+        raw_stderr: "".into(),
+        cached: false,
+    }]
 }
 
 /// Mixed lint + build + test — some pass, some fail.
@@ -161,8 +159,11 @@ pub fn raw_output_only() -> Vec<CheckRunResult> {
         duration_ms: 800,
         files_checked: vec![],
         issues: vec![],
-        raw_stdout: "running 3 tests\ntest it_works ... ok\ntest it_fails ... FAILED\ntest another ... ok".into(),
-        raw_stderr: " failures:\n    it_fails\n        assertion failed\n        at src/lib.rs:42".into(),
+        raw_stdout:
+            "running 3 tests\ntest it_works ... ok\ntest it_fails ... FAILED\ntest another ... ok"
+                .into(),
+        raw_stderr: " failures:\n    it_fails\n        assertion failed\n        at src/lib.rs:42"
+            .into(),
         cached: false,
     }]
 }
@@ -293,10 +294,7 @@ pub fn issue_ranking() -> Vec<CheckRunResult> {
         status: Status::Failed,
         skip_reason: None,
         duration_ms: 1000,
-        files_checked: vec![
-            PathBuf::from("src/a.ts"),
-            PathBuf::from("src/b.ts"),
-        ],
+        files_checked: vec![PathBuf::from("src/a.ts"), PathBuf::from("src/b.ts")],
         issues: vec![
             Issue {
                 file: PathBuf::from("src/b.ts"),
@@ -369,8 +367,14 @@ pub fn issue_without_col() -> Vec<CheckRunResult> {
 pub fn default_check_tags() -> HashMap<String, Vec<String>> {
     let mut map = HashMap::new();
     map.insert("ts-lint".into(), vec!["lint".into(), "typescript".into()]);
-    map.insert("ts-typecheck".into(), vec!["build".into(), "typescript".into()]);
-    map.insert("ts-test-unit".into(), vec!["test".into(), "typescript".into()]);
+    map.insert(
+        "ts-typecheck".into(),
+        vec!["build".into(), "typescript".into()],
+    );
+    map.insert(
+        "ts-test-unit".into(),
+        vec!["test".into(), "typescript".into()],
+    );
     map.insert("rust-test".into(), vec!["test".into(), "rust".into()]);
     map
 }

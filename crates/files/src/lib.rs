@@ -92,7 +92,7 @@ pub fn resolve(
     }
 
     // 5. Default: --changed
-    git_changed(start_dir).map_err(Into::into)
+    git_changed(start_dir)
 }
 
 fn resolve_git(start_dir: &Path, scope: &str) -> Result<Vec<PathBuf>, FilesError> {
@@ -160,7 +160,9 @@ pub fn build_combined_globset(checks: &[Check]) -> globset::GlobSet {
             }
         }
     }
-    builder.build().unwrap_or_else(|_| globset::GlobSet::empty())
+    builder
+        .build()
+        .unwrap_or_else(|_| globset::GlobSet::empty())
 }
 
 /// Retain only files that match at least one check's globs.
@@ -239,7 +241,9 @@ pub fn build_check_globset(check: &Check) -> globset::GlobSet {
             builder.add(glob);
         }
     }
-    builder.build().unwrap_or_else(|_| globset::GlobSet::empty())
+    builder
+        .build()
+        .unwrap_or_else(|_| globset::GlobSet::empty())
 }
 
 // ------------------------------------------------------------------
@@ -249,10 +253,7 @@ pub fn build_check_globset(check: &Check) -> globset::GlobSet {
 /// Discover the repository root starting from `start_dir`.
 pub fn discover_repo_root(start_dir: &Path) -> Result<PathBuf, FilesError> {
     let repo = open_repo(start_dir)?;
-    Ok(repo
-        .workdir()
-        .unwrap_or(start_dir)
-        .to_path_buf())
+    Ok(repo.workdir().unwrap_or(start_dir).to_path_buf())
 }
 
 // ==================================================================
@@ -262,8 +263,8 @@ pub fn discover_repo_root(start_dir: &Path) -> Result<PathBuf, FilesError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use git2::{IndexAddOption, Signature};
+    use std::fs;
     use tempfile::TempDir;
 
     // ------------------------------------------------------------------
@@ -286,9 +287,7 @@ mod tests {
         fs::write(root.join("committed.txt"), "committed").unwrap();
         {
             let mut index = repo.index().unwrap();
-            index
-                .add_all(&["."], IndexAddOption::DEFAULT, None)
-                .unwrap();
+            index.add_all(["."], IndexAddOption::DEFAULT, None).unwrap();
             index.write().unwrap();
         }
         let tree_id = repo.index().unwrap().write_tree().unwrap();
@@ -317,7 +316,9 @@ mod tests {
         let tree_id = repo.index().unwrap().write_tree().unwrap();
         {
             let tree = repo.find_tree(tree_id).unwrap();
-            let parent = repo.find_commit(repo.head().unwrap().target().unwrap()).unwrap();
+            let parent = repo
+                .find_commit(repo.head().unwrap().target().unwrap())
+                .unwrap();
             let sig = Signature::now("Test", "test@example.com").unwrap();
             repo.commit(Some("HEAD"), &sig, &sig, "commit", &tree, &[&parent])
                 .unwrap();
@@ -384,14 +385,7 @@ mod tests {
         fs::write(root.join("unstaged.txt"), "unstaged").unwrap();
 
         // scope_override=staged should return only staged.txt
-        let result = resolve(
-            &root,
-            None,
-            Some("staged"),
-            Some(CliFlag::Changed),
-            vec![],
-        )
-        .unwrap();
+        let result = resolve(&root, None, Some("staged"), Some(CliFlag::Changed), vec![]).unwrap();
 
         assert_eq!(result, vec![PathBuf::from("staged.txt")]);
     }
@@ -403,10 +397,7 @@ mod tests {
     #[test]
     fn session_log_used_when_no_flags() {
         let (_dir, root, _repo) = make_repo();
-        let session_files = vec![
-            PathBuf::from("a.ts"),
-            PathBuf::from("b.ts"),
-        ];
+        let session_files = vec![PathBuf::from("a.ts"), PathBuf::from("b.ts")];
 
         let result = resolve(&root, None, None, None, session_files.clone()).unwrap();
         assert_eq!(result, session_files);
@@ -448,13 +439,7 @@ mod tests {
     #[test]
     fn not_a_git_repo_errors() {
         let dir = TempDir::new().unwrap();
-        let result = resolve(
-            dir.path(),
-            None,
-            Some("changed"),
-            None,
-            vec![],
-        );
+        let result = resolve(dir.path(), None, Some("changed"), None, vec![]);
         assert!(result.is_err());
         let msg = format!("{}", result.unwrap_err());
         assert!(msg.contains("not inside a git repository"), "msg: {msg}");
@@ -463,13 +448,7 @@ mod tests {
     #[test]
     fn valid_git_repo_does_not_error() {
         let (_dir, root, _repo) = make_repo();
-        let result = resolve(
-            &root,
-            None,
-            Some("changed"),
-            None,
-            vec![],
-        );
+        let result = resolve(&root, None, Some("changed"), None, vec![]);
         assert!(result.is_ok());
     }
 
@@ -479,7 +458,7 @@ mod tests {
 
     #[test]
     fn deleted_files_excluded() {
-        let (_dir, root, repo) = make_repo();
+        let (_dir, root, _repo) = make_repo();
         // committed.txt is tracked; delete it without staging
         fs::remove_file(root.join("committed.txt")).unwrap();
 
@@ -509,10 +488,7 @@ mod tests {
 
     #[test]
     fn file_not_matching_any_glob_is_dropped() {
-        let files = vec![
-            PathBuf::from("notes.md"),
-            PathBuf::from("src/main.ts"),
-        ];
+        let files = vec![PathBuf::from("notes.md"), PathBuf::from("src/main.ts")];
         let checks = vec![Check {
             id: "ts-lint".into(),
             match_patterns: vec!["**/*.ts".into()],
@@ -743,9 +719,6 @@ mod tests {
         ];
 
         let filtered = filter_by_check_globs(&files, &checks);
-        assert_eq!(
-            filtered,
-            vec![PathBuf::from("a.ts"), PathBuf::from("b.rs")]
-        );
+        assert_eq!(filtered, vec![PathBuf::from("a.ts"), PathBuf::from("b.rs")]);
     }
 }

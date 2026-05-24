@@ -39,7 +39,10 @@ where
 }
 
 fn apply_truncation(buf: Vec<u8>, max: usize) -> String {
-    let marker = format!(" ... {} bytes truncated ... ", buf.len().saturating_sub(max));
+    let marker = format!(
+        " ... {} bytes truncated ... ",
+        buf.len().saturating_sub(max)
+    );
     let marker_len = marker.len();
 
     // Reserve enough for head + marker + tail
@@ -171,18 +174,12 @@ mod tests {
 
     #[test]
     fn shell_quote_spaces() {
-        assert_eq!(
-            shell_quote("file with spaces.ts"),
-            "'file with spaces.ts'"
-        );
+        assert_eq!(shell_quote("file with spaces.ts"), "'file with spaces.ts'");
     }
 
     #[test]
     fn shell_quote_single_quote() {
-        assert_eq!(
-            shell_quote("it's"),
-            "'it'\\''s'"
-        );
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
     }
 
     #[test]

@@ -181,8 +181,7 @@ impl Cache {
                 let entry = entry?;
                 let session_cache = entry.path().join("cache");
                 if session_cache.is_dir() {
-                    session_entries_removed +=
-                        remove_all_entries_in_dir(&session_cache)?;
+                    session_entries_removed += remove_all_entries_in_dir(&session_cache)?;
                 }
             }
         }
@@ -358,7 +357,10 @@ fn prune_pass_cache(pass_dir: &Path, max_entries: usize) -> io::Result<()> {
         if !name.ends_with(".json") {
             continue;
         }
-        let mtime = entry.metadata()?.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let mtime = entry
+            .metadata()?
+            .modified()
+            .unwrap_or(SystemTime::UNIX_EPOCH);
         files.push((entry.path(), mtime));
     }
 
@@ -466,8 +468,8 @@ mod tests {
         fs::write(&a, "alpha").unwrap();
         fs::write(&b, "beta").unwrap();
 
-        let key_ab = compute_cache_key(&vec![a.clone(), b.clone()], "cmd", "cfg");
-        let key_ba = compute_cache_key(&vec![b, a], "cmd", "cfg");
+        let key_ab = compute_cache_key(&[a.clone(), b.clone()], "cmd", "cfg");
+        let key_ba = compute_cache_key(&[b, a], "cmd", "cfg");
         assert_eq!(key_ab, key_ba);
     }
 
@@ -479,9 +481,9 @@ mod tests {
         fs::write(&a, "alpha").unwrap();
         fs::write(&b, "beta").unwrap();
 
-        let key1 = compute_cache_key(&vec![a.clone(), b.clone()], "cmd", "cfg");
+        let key1 = compute_cache_key(&[a.clone(), b.clone()], "cmd", "cfg");
         fs::write(&a, "ALPHA").unwrap();
-        let key2 = compute_cache_key(&vec![a, b], "cmd", "cfg");
+        let key2 = compute_cache_key(&[a, b], "cmd", "cfg");
         assert_ne!(key1, key2);
     }
 
@@ -491,8 +493,20 @@ mod tests {
         let cache_dir = tmp.path().join("cache");
         let sessions_dir = tmp.path().join("sessions");
 
-        let cache_a = Cache::new(&cache_dir, &sessions_dir, "sess-a", CachePolicy::Enabled, 100);
-        let cache_b = Cache::new(&cache_dir, &sessions_dir, "sess-b", CachePolicy::Enabled, 100);
+        let cache_a = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess-a",
+            CachePolicy::Enabled,
+            100,
+        );
+        let cache_b = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess-b",
+            CachePolicy::Enabled,
+            100,
+        );
 
         let key = "abc123";
         let result = make_result(Status::Passed);
@@ -509,8 +523,20 @@ mod tests {
         let cache_dir = tmp.path().join("cache");
         let sessions_dir = tmp.path().join("sessions");
 
-        let cache_a = Cache::new(&cache_dir, &sessions_dir, "sess-a", CachePolicy::Enabled, 100);
-        let cache_b = Cache::new(&cache_dir, &sessions_dir, "sess-b", CachePolicy::Enabled, 100);
+        let cache_a = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess-a",
+            CachePolicy::Enabled,
+            100,
+        );
+        let cache_b = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess-b",
+            CachePolicy::Enabled,
+            100,
+        );
 
         let key = "def456";
         let result = make_result(Status::Failed);
@@ -588,7 +614,13 @@ mod tests {
         let cache_dir = tmp.path().join("cache");
         let sessions_dir = tmp.path().join("sessions");
 
-        let cache = Cache::new(&cache_dir, &sessions_dir, "sess", CachePolicy::Disabled, 100);
+        let cache = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess",
+            CachePolicy::Disabled,
+            100,
+        );
         let key = "no-cache";
         let result = make_result(Status::Passed);
 
@@ -610,7 +642,13 @@ mod tests {
         fs::write(sess.join("touched-files"), "tf").unwrap();
         fs::write(sess.join("stop-iterations"), "0").unwrap();
 
-        let cache = Cache::new(&cache_dir, &sessions_dir, "sess-a", CachePolicy::Enabled, 100);
+        let cache = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess-a",
+            CachePolicy::Enabled,
+            100,
+        );
         let pass = make_result(Status::Passed);
         let fail = make_result(Status::Failed);
 
@@ -638,7 +676,13 @@ mod tests {
         fs::create_dir_all(&sess_a).unwrap();
         fs::create_dir_all(&sess_b).unwrap();
 
-        let cache = Cache::new(&cache_dir, &sessions_dir, "sess-a", CachePolicy::Enabled, 100);
+        let cache = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess-a",
+            CachePolicy::Enabled,
+            100,
+        );
 
         let pass = make_result(Status::Passed);
         cache.store("p1", &pass).unwrap();
@@ -649,7 +693,13 @@ mod tests {
         cache.store("f_a", &fail_a).unwrap();
 
         // Write a fail entry into sess-b
-        let cache_b = Cache::new(&cache_dir, &sessions_dir, "sess-b", CachePolicy::Enabled, 100);
+        let cache_b = Cache::new(
+            &cache_dir,
+            &sessions_dir,
+            "sess-b",
+            CachePolicy::Enabled,
+            100,
+        );
         let fail_b = make_result(Status::Failed);
         cache_b.store("f_b", &fail_b).unwrap();
 
@@ -657,8 +707,11 @@ mod tests {
         assert_eq!(info.pass.entries, 2);
         assert!(info.pass.total_bytes > 0);
 
-        let sess_map: std::collections::HashMap<_, _> =
-            info.sessions.into_iter().map(|s| (s.session_id, s.info)).collect();
+        let sess_map: std::collections::HashMap<_, _> = info
+            .sessions
+            .into_iter()
+            .map(|s| (s.session_id, s.info))
+            .collect();
 
         assert_eq!(sess_map.get("sess-a").unwrap().entries, 1);
         assert_eq!(sess_map.get("sess-b").unwrap().entries, 1);

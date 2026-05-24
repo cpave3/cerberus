@@ -2,15 +2,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand, ValueEnum};
 use cerberus_config::{load_config, resolve_profile, ResolvedProfile};
 use cerberus_core::{Check, RawSettings, Status, CERBERUS_SCHEMA_VERSION};
 use cerberus_files::{drop_deleted, filter_by_check_globs};
 use cerberus_sessions::{resolve_session_id, Session};
+use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
 // ------------------------------------------------------------------
@@ -57,8 +57,6 @@ fn default_format() -> OutputFormat {
         OutputFormat::Json
     }
 }
-
-
 
 // ------------------------------------------------------------------
 // Args shared between run/plan
@@ -179,9 +177,9 @@ async fn main() -> ! {
         Ok(c) => c,
         Err(e) => {
             eprintln!("cerberus: {e}");
-            if e.downcast_ref::<cerberus_config::ConfigError>().is_some() {
-                2
-            } else if e.downcast_ref::<cerberus_agents::AdapterError>().is_some() {
+            if e.downcast_ref::<cerberus_config::ConfigError>().is_some()
+                || e.downcast_ref::<cerberus_agents::AdapterError>().is_some()
+            {
                 2
             } else {
                 3
@@ -249,24 +247,36 @@ async fn cmd_run(args: RunArgs) -> Result<i32> {
     let session = Session::new(&sessions_dir, &session_id);
 
     // 4. resolve files
-    let resolved_files = resolve_files(&args.select, &resolved, &session, &repo_root).map_err(|e| {
-        eprintln!("file resolution error: {e}");
-        anyhow::anyhow!("file resolution failed")
-    })?;
+    let resolved_files =
+        resolve_files(&args.select, &resolved, &session, &repo_root).map_err(|e| {
+            eprintln!("file resolution error: {e}");
+            anyhow::anyhow!("file resolution failed")
+        })?;
 
     // 5. build plan
-    let (plan, checks_map) =
-        build_execution_plan(&config, &resolved, &resolved_files, args.no_cache, args.select.check.as_deref(), &session_id).map_err(|e| {
-            eprintln!("plan error: {e}");
-            anyhow::anyhow!("plan build failed")
-        })?;
+    let (plan, checks_map) = build_execution_plan(
+        &config,
+        &resolved,
+        &resolved_files,
+        args.no_cache,
+        args.select.check.as_deref(),
+        &session_id,
+    )
+    .map_err(|e| {
+        eprintln!("plan error: {e}");
+        anyhow::anyhow!("plan build failed")
+    })?;
 
     // 6. run or just return plan
     let cache = cerberus_cache::Cache::with_default_max(
         &config.settings.cache_dir,
         &sessions_dir,
         &session_id,
-        if args.no_cache { cerberus_cache::CachePolicy::Disabled } else { cerberus_cache::CachePolicy::Enabled },
+        if args.no_cache {
+            cerberus_cache::CachePolicy::Disabled
+        } else {
+            cerberus_cache::CachePolicy::Enabled
+        },
     );
 
     let registry = cerberus_parsers::ParserRegistry::new();
@@ -338,7 +348,10 @@ async fn cmd_run(args: RunArgs) -> Result<i32> {
     // Raw --format path
     if args.verbose {
         let cache_hits = results.iter().filter(|r| r.cached).count();
-        let _ = eprintln!("cerberus: {} cache hits, {} ms total", cache_hits, duration_ms);
+        eprintln!(
+            "cerberus: {} cache hits, {} ms total",
+            cache_hits, duration_ms
+        );
     }
 
     match format {
@@ -427,23 +440,34 @@ async fn cmd_plan(args: PlanArgs) -> Result<i32> {
     let session = Session::new(&sessions_dir, &session_id);
 
     // 4. resolve files
-    let resolved_files = resolve_files(&args.select, &resolved, &session, &repo_root).map_err(|e| {
-        eprintln!("file resolution error: {e}");
-        anyhow::anyhow!("file resolution failed")
-    })?;
+    let resolved_files =
+        resolve_files(&args.select, &resolved, &session, &repo_root).map_err(|e| {
+            eprintln!("file resolution error: {e}");
+            anyhow::anyhow!("file resolution failed")
+        })?;
 
     // 5. build plan
-    let (plan, _checks_map) =
-        build_execution_plan(&config, &resolved, &resolved_files, true, args.select.check.as_deref(), &session_id).map_err(|e| {
-            eprintln!("plan error: {e}");
-            anyhow::anyhow!("plan build failed")
-        })?;
+    let (plan, _checks_map) = build_execution_plan(
+        &config,
+        &resolved,
+        &resolved_files,
+        true,
+        args.select.check.as_deref(),
+        &session_id,
+    )
+    .map_err(|e| {
+        eprintln!("plan error: {e}");
+        anyhow::anyhow!("plan build failed")
+    })?;
 
     // 6. emit plan (never execute)
     let format = args.format.unwrap_or_else(default_format);
     match format {
         OutputFormat::Human => {
-            println!("{}", cerberus_planning::render_human(&plan, &resolved_files, &args.profile));
+            println!(
+                "{}",
+                cerberus_planning::render_human(&plan, &resolved_files, &args.profile)
+            );
         }
         OutputFormat::Json => {
             println!("{}", cerberus_planning::render_json(&plan));
@@ -489,7 +513,11 @@ async fn cmd_list(args: ListArgs) -> Result<i32> {
             println!("Checks:");
             for check in &config.checks {
                 let scope = format!("{:?}", check.scope).to_lowercase();
-                let has_output = if check.output_format.is_some() { "yes" } else { "no" };
+                let has_output = if check.output_format.is_some() {
+                    "yes"
+                } else {
+                    "no"
+                };
                 println!(
                     "  {} — scope: {}, tags: [{}], output_format: {}",
                     check.id,
@@ -533,12 +561,16 @@ async fn cmd_list(args: ListArgs) -> Result<i32> {
                 });
             }
 
-            let checks: Vec<_> = config.checks.iter().map(|c| CheckListItem {
-                id: c.id.clone(),
-                scope: format!("{:?}", c.scope).to_lowercase(),
-                tags: c.tags.clone(),
-                output_format: c.output_format.is_some(),
-            }).collect();
+            let checks: Vec<_> = config
+                .checks
+                .iter()
+                .map(|c| CheckListItem {
+                    id: c.id.clone(),
+                    scope: format!("{:?}", c.scope).to_lowercase(),
+                    tags: c.tags.clone(),
+                    output_format: c.output_format.is_some(),
+                })
+                .collect();
 
             let out = ListOutput { profiles, checks };
             println!("{}", serde_json::to_string_pretty(&out)?);
@@ -652,7 +684,10 @@ async fn cmd_cache(args: CacheArgs) -> Result<i32> {
                 cerberus_cache::CachePolicy::Enabled,
             );
             let info = cache.info()?;
-            println!("Pass cache: {} entries, {} bytes", info.pass.entries, info.pass.total_bytes);
+            println!(
+                "Pass cache: {} entries, {} bytes",
+                info.pass.entries, info.pass.total_bytes
+            );
             for s in &info.sessions {
                 println!(
                     "  Session '{}': {} entries, {} bytes",
@@ -673,7 +708,7 @@ fn resolve_files(
     select: &FileSelectArgs,
     profile: &ResolvedProfile,
     session: &Session,
-    start_dir: &PathBuf,
+    start_dir: &Path,
 ) -> Result<Vec<PathBuf>> {
     let explicit = select.files.clone();
     let cli_flag = if select.staged {
@@ -686,13 +721,8 @@ fn resolve_files(
     let scope_override = profile.scope_override.as_deref();
     let session_files = session.read_touched_files()?;
 
-    let mut files = cerberus_files::resolve(
-        start_dir,
-        explicit,
-        scope_override,
-        cli_flag,
-        session_files,
-    )?;
+    let mut files =
+        cerberus_files::resolve(start_dir, explicit, scope_override, cli_flag, session_files)?;
     files = drop_deleted(&files);
 
     // Filter to globs that match at least one check
@@ -716,13 +746,18 @@ fn build_execution_plan(
         checks.retain(|c| c.id == check_id);
     }
 
-    let checks_map: HashMap<String, Check> = checks.iter().map(|c| (c.id.clone(), c.clone())).collect();
+    let checks_map: HashMap<String, Check> =
+        checks.iter().map(|c| (c.id.clone(), c.clone())).collect();
 
     let cache = cerberus_cache::Cache::with_default_max(
         &config.settings.cache_dir,
         &config.settings.sessions_dir,
         session_id,
-        if no_cache { cerberus_cache::CachePolicy::Disabled } else { cerberus_cache::CachePolicy::Enabled },
+        if no_cache {
+            cerberus_cache::CachePolicy::Disabled
+        } else {
+            cerberus_cache::CachePolicy::Enabled
+        },
     );
 
     let ctx = cerberus_planning::PlanContext {

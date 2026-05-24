@@ -1,12 +1,11 @@
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use cerberus_core::{
-        AgentFormatSettings, Issue, RawSettings, Severity, Status,
-    };
+    use cerberus_core::{AgentFormatSettings, Issue, RawSettings, Severity, Status};
 
     use crate::claude_code::{
         probe_stdin, resolve_session_id, run_claude_code_adapter, AdapterOutcome, StdinPayload,
@@ -72,7 +71,10 @@ mod tests {
 
     #[test]
     fn known_adapter_claude_code() {
-        assert_eq!(AgentAdapter::from_name("claude-code").unwrap(), AgentAdapter::ClaudeCode);
+        assert_eq!(
+            AgentAdapter::from_name("claude-code").unwrap(),
+            AgentAdapter::ClaudeCode
+        );
     }
 
     #[test]
@@ -115,10 +117,7 @@ mod tests {
             session_id: Some("stdin".into()),
             stop_hook_active: false,
         };
-        assert_eq!(
-            resolve_session_id(None, Some("env"), Some(&stdin)),
-            "env"
-        );
+        assert_eq!(resolve_session_id(None, Some("env"), Some(&stdin)), "env");
     }
 
     #[test]
@@ -135,10 +134,7 @@ mod tests {
 
     #[test]
     fn resolve_session_id_falls_back_to_default() {
-        assert_eq!(
-            resolve_session_id(None, None::<&str>, None),
-            "default"
-        );
+        assert_eq!(resolve_session_id(None, None::<&str>, None), "default");
     }
 
     // ==================================================================
@@ -152,7 +148,7 @@ mod tests {
         assert!(payload.is_some());
         let p = payload.unwrap();
         assert_eq!(p.session_id, Some("abc".into()));
-        assert_eq!(p.stop_hook_active, true);
+        assert!(p.stop_hook_active);
     }
 
     #[tokio::test]
@@ -184,7 +180,7 @@ mod tests {
         assert!(payload.is_some());
         let p = payload.unwrap();
         assert_eq!(p.session_id, None);
-        assert_eq!(p.stop_hook_active, false);
+        assert!(!p.stop_hook_active);
     }
 
     #[tokio::test]
@@ -227,10 +223,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(outcome, AdapterOutcome {
-            exit_code: 0,
-            decision_emitted: false,
-        });
+        assert_eq!(
+            outcome,
+            AdapterOutcome {
+                exit_code: 0,
+                decision_emitted: false,
+            }
+        );
         assert_eq!(sess.read_stop_iterations().unwrap(), 0);
         assert!(stdout.is_empty());
         assert!(stderr.is_empty());
@@ -262,10 +261,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(outcome, AdapterOutcome {
-            exit_code: 0,
-            decision_emitted: true,
-        });
+        assert_eq!(
+            outcome,
+            AdapterOutcome {
+                exit_code: 0,
+                decision_emitted: true,
+            }
+        );
         // Counter should have been incremented from 0 → 1.
         assert_eq!(sess.read_stop_iterations().unwrap(), 1);
         assert!(!stdout.is_empty());
@@ -335,10 +337,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(outcome, AdapterOutcome {
-            exit_code: 0,
-            decision_emitted: false,
-        });
+        assert_eq!(
+            outcome,
+            AdapterOutcome {
+                exit_code: 0,
+                decision_emitted: false,
+            }
+        );
         assert!(stdout.is_empty());
         let stderr_str = String::from_utf8(stderr).unwrap();
         assert!(stderr_str.contains("gave up after 5 attempts"));
@@ -405,10 +410,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(outcome, AdapterOutcome {
-            exit_code: 0,
-            decision_emitted: false,
-        });
+        assert_eq!(
+            outcome,
+            AdapterOutcome {
+                exit_code: 0,
+                decision_emitted: false,
+            }
+        );
         assert!(stdout.is_empty());
         assert!(stderr.is_empty());
     }
@@ -478,7 +486,7 @@ mod tests {
         .unwrap();
 
         let json_str = String::from_utf8(stdout.clone()).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json_str.trim()).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(json_str.trim()).unwrap();
         let reason = parsed["reason"].as_str().unwrap();
 
         // Build the same text via the formatter directly.
@@ -535,7 +543,7 @@ mod tests {
         .unwrap();
 
         let json_str = String::from_utf8(stdout).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json_str.trim()).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(json_str.trim()).unwrap();
         let reason = parsed["reason"].as_str().unwrap();
         // With max_issues_per_check = 2, only 2 issues shown + "... and N more".
         assert!(reason.contains("... and"));

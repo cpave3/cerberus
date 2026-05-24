@@ -132,7 +132,7 @@ pub fn format_agent(results: &[CheckRunResult], opts: AgentOptions) -> String {
                 .iter()
                 .filter_map(|i| {
                     let f = &i.file;
-                    if f.as_os_str().is_empty() || *f == PathBuf::from(".") {
+                    if f.as_os_str().is_empty() || f.as_os_str() == "." {
                         return None;
                     }
                     if !opts.touched_files.contains(f) {
@@ -162,7 +162,11 @@ pub fn format_agent(results: &[CheckRunResult], opts: AgentOptions) -> String {
         } else {
             // No parsed issues — render raw output head-truncated.
             let combined = format!("{}\n{}", result.raw_stdout, result.raw_stderr);
-            let _ = writeln!(out, "{}", head_truncate_lines(&combined, opts.max_raw_lines));
+            let _ = writeln!(
+                out,
+                "{}",
+                head_truncate_lines(&combined, opts.max_raw_lines)
+            );
         }
 
         out.push('\n');
@@ -193,7 +197,7 @@ fn render_agent_issue(issue: &Issue, out: &mut String) {
 }
 
 /// Rank issues by (1) severity desc, (2) touched-files first, (3) source order.
-fn rank_issues<'a>(issues: &mut Vec<&'a Issue>, touched: &HashSet<PathBuf>) {
+fn rank_issues(issues: &mut Vec<&Issue>, touched: &HashSet<PathBuf>) {
     issues.sort_by(|a, b| {
         let sev_a = severity_rank(a.severity);
         let sev_b = severity_rank(b.severity);
@@ -219,7 +223,7 @@ fn severity_rank(s: Severity) -> u8 {
 }
 
 fn is_in_touched(issue: &Issue, touched: &HashSet<PathBuf>) -> bool {
-    if issue.file.as_os_str().is_empty() || issue.file == PathBuf::from(".") {
+    if issue.file.as_os_str().is_empty() || issue.file.as_os_str() == "." {
         return false;
     }
     touched.contains(&issue.file)
@@ -240,8 +244,6 @@ fn head_truncate_lines(text: &str, max_lines: usize) -> String {
     let _ = write!(out, "... {} lines truncated ...", skipped);
     out
 }
-
-
 
 /// Lower-case display name used in the failing clause.
 fn category_display_fail(cat: &str) -> &str {

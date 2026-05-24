@@ -7,8 +7,8 @@ use cerberus_core::Issue;
 use crate::clippy_json::ClippyJsonParser;
 use crate::eslint_json::EslintJsonParser;
 use crate::raw::RawParser;
-use crate::tsc::TscParser;
 use crate::traits::OutputParser;
+use crate::tsc::TscParser;
 use crate::vitest_json::VitestJsonParser;
 
 /// Registry of built-in `OutputParser` implementations.

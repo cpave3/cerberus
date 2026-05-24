@@ -4,7 +4,7 @@
 //   Severity, Status, Issue, CheckRunResult, Scope, Check, Profile,
 //   RawConfig (on-disk YAML shape), Plan, PlanEntry, and CERBERUS_SCHEMA_VERSION.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -184,8 +184,11 @@ pub struct Profile {
 pub struct RawConfig {
     #[serde(default)]
     pub checks: Vec<Check>,
+    /// Profile map. Uses BTreeMap so canonical YAML re-serialization
+    /// is deterministic — keeps `config_hash` stable across runs so
+    /// cache keys don't drift on otherwise-identical configs.
     #[serde(default)]
-    pub profiles: HashMap<String, Profile>,
+    pub profiles: BTreeMap<String, Profile>,
     #[serde(default)]
     pub settings: RawSettings,
 }

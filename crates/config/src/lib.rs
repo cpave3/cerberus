@@ -1,6 +1,6 @@
 // cerberus-config — YAML loading, validation, and profile composition
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -48,10 +48,7 @@ pub enum ConfigError {
     },
 
     #[error("profile `{profile}` references unknown profile `{included}` in `include_profiles`")]
-    UnknownProfile {
-        profile: String,
-        included: String,
-    },
+    UnknownProfile { profile: String, included: String },
 
     #[error("cycle detected in profile includes: {chain}")]
     ProfileCycle { chain: String },
@@ -108,7 +105,9 @@ impl From<RawSettings> for Settings {
                 sessions_dir: PathBuf::from(raw.sessions_dir),
                 max_stop_iterations: raw.max_stop_iterations,
                 max_capture_bytes: raw.max_capture_bytes,
-                agent_format: raw.agent_format.unwrap_or_else(default_agent_format_settings),
+                agent_format: raw
+                    .agent_format
+                    .unwrap_or_else(default_agent_format_settings),
             }
         } else {
             Settings::default()
@@ -142,7 +141,8 @@ pub struct ResolvedProfile {
 pub struct Config {
     pub repo_root: PathBuf,
     pub checks: Vec<Check>,
-    pub profiles: HashMap<String, Profile>,
+    /// BTreeMap: see `RawConfig.profiles` for rationale (deterministic config_hash).
+    pub profiles: BTreeMap<String, Profile>,
     pub settings: Settings,
     pub hash: String,
 }
@@ -172,10 +172,9 @@ pub fn load_config() -> Result<Config, ConfigError> {
         path: PathBuf::from("."),
         source: e,
     })?;
-    let repo_root = discover_repo_root(&cwd)
-        .ok_or_else(|| ConfigError::NotFound {
-            cwd: cwd.display().to_string(),
-        })?;
+    let repo_root = discover_repo_root(&cwd).ok_or_else(|| ConfigError::NotFound {
+        cwd: cwd.display().to_string(),
+    })?;
     load_config_from(&repo_root)
 }
 
@@ -314,13 +313,17 @@ fn validate(raw: &RawConfig) -> Result<(), ConfigError> {
 // ------------------------------------------------------------------
 
 /// Resolve a profile name into a concrete `ResolvedProfile`.
-pub fn resolve_profile(config: &Config, profile_name: &str) -> Result<ResolvedProfile, ConfigError> {
-    let profile = config.profiles.get(profile_name).ok_or_else(|| {
-        ConfigError::UnknownProfile {
+pub fn resolve_profile(
+    config: &Config,
+    profile_name: &str,
+) -> Result<ResolvedProfile, ConfigError> {
+    let profile = config
+        .profiles
+        .get(profile_name)
+        .ok_or_else(|| ConfigError::UnknownProfile {
             profile: "(requested)".to_string(),
             included: profile_name.to_string(),
-        }
-    })?;
+        })?;
 
     let mut visited: HashSet<String> = HashSet::new();
     let mut chain: Vec<String> = Vec::new();
@@ -377,12 +380,13 @@ fn resolve_profile_inner(
         return Ok(HashSet::new());
     }
 
-    let profile = config.profiles.get(profile_name).ok_or_else(|| {
-        ConfigError::UnknownProfile {
+    let profile = config
+        .profiles
+        .get(profile_name)
+        .ok_or_else(|| ConfigError::UnknownProfile {
             profile: "(resolved)".to_string(),
             included: profile_name.to_string(),
-        }
-    })?;
+        })?;
 
     chain.push(profile_name.to_string());
     visited.insert(profile_name.to_string());
@@ -425,8 +429,8 @@ fn resolve_profile_inner(
 
 fn check_matches_tags(check: &Check, tags: &TagSelector) -> bool {
     // include: match iff check has every tag in include, OR include is empty
-    let include_matches = tags.include.is_empty()
-        || tags.include.iter().all(|t| check.tags.contains(t));
+    let include_matches =
+        tags.include.is_empty() || tags.include.iter().all(|t| check.tags.contains(t));
 
     // exclude: match iff check has no tag in exclude
     let exclude_matches = !tags.exclude.iter().any(|t| check.tags.contains(t));
@@ -550,8 +554,8 @@ profiles:
       include: [lint]
 "#;
         let config = load_config_from_str(&repo_root, yaml).unwrap();
-        assert_eq!(config.settings.parallel, true);
-        assert_eq!(config.settings.cache, true);
+        assert!(config.settings.parallel);
+        assert!(config.settings.cache);
         assert_eq!(config.settings.max_stop_iterations, 5);
         assert_eq!(config.settings.max_capture_bytes, 4 * 1024 * 1024);
         assert_eq!(config.settings.agent_format.max_issues_per_check, 8);
@@ -992,7 +996,7 @@ profiles:
 "#;
         let config = load_config_from_str(&repo_root, yaml).unwrap();
         let resolved = resolve_profile(&config, "ci").unwrap();
-        assert_eq!(resolved.cache, false);
+        assert!(!resolved.cache);
     }
 
     #[test]
@@ -1077,6 +1081,56 @@ checks:
         // The hash is canonical yaml re-serialization, so the roundtrip produces canonical form.
         // These are semantically identical and should serialize to the same canonical YAML.
         assert_eq!(config1.hash, config2.hash);
+    }
+
+    #[test]
+    fn hash_is_stable_regardless_of_profile_declaration_order() {
+        // Regression pin: `RawConfig.profiles` is a BTreeMap so canonical YAML
+        // re-serialization is deterministic. If someone reverts to HashMap (or
+        // adds a HashMap field elsewhere in RawConfig), profile keys serialize
+        // in hash-iteration order and config_hash drifts between runs — which
+        // silently breaks cache lookups (see crates/cli e2e
+        // `cache_hit_second_run_shows_cached_in_plan`).
+        let (_dir, repo_root) = temp_repo();
+        let yaml_qs = r#"
+checks:
+  - id: a
+    match: ["**/*.ts"]
+    cmd: "eslint {files}"
+    scope: files
+    tags: [lint]
+
+profiles:
+  quick:
+    tags:
+      include: [lint]
+  standard:
+    tags:
+      include: [lint]
+"#;
+        let yaml_sq = r#"
+checks:
+  - id: a
+    match: ["**/*.ts"]
+    cmd: "eslint {files}"
+    scope: files
+    tags: [lint]
+
+profiles:
+  standard:
+    tags:
+      include: [lint]
+  quick:
+    tags:
+      include: [lint]
+"#;
+
+        let c1 = load_config_from_str(&repo_root, yaml_qs).unwrap();
+        let c2 = load_config_from_str(&repo_root, yaml_sq).unwrap();
+        assert_eq!(
+            c1.hash, c2.hash,
+            "config_hash must be stable across profile declaration order"
+        );
     }
 
     #[test]
