@@ -1,0 +1,51 @@
+# Cerberus's own quality gate. Dogfooding on the repo that built it.
+
+checks:
+  - id: rust-fmt
+    match: ["**/*.rs"]
+    cmd: "cargo fmt --all -- --check"
+    scope: project
+    concurrency_group: cargo-fmt
+    output_format: raw
+    tags: [lint, rust, fast]
+
+  - id: rust-clippy
+    match: ["**/*.rs"]
+    cmd: "cargo clippy --workspace --all-targets --message-format=json -- -D warnings"
+    scope: project
+    concurrency_group: cargo
+    output_format: clippy-json
+    tags: [lint, build, rust]
+
+  - id: rust-test
+    match: ["**/*.rs"]
+    cmd: "cargo test --workspace"
+    scope: project
+    concurrency_group: cargo
+    output_format: raw
+    timeout_seconds: 180
+    tags: [test, rust, slow]
+
+profiles:
+  quick:
+    description: "Fast checks for inline feedback — fmt + clippy, no tests"
+    tags:
+      include: [lint]
+      exclude: [slow]
+    timeout_seconds: 60
+    fail_fast: true
+
+  standard:
+    description: "Completion check — fmt + clippy + workspace tests"
+    include_profiles: [quick]
+    additional_checks: [rust-test]
+    timeout_seconds: 300
+
+settings:
+  parallel: true
+  cache: true
+  max_stop_iterations: 5
+  agent_format:
+    max_issues_per_check: 8
+    max_issues_total: 32
+    max_raw_lines: 40
