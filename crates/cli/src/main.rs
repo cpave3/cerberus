@@ -13,6 +13,97 @@ use cerberus_sessions::{resolve_session_id, Session};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
+// ------------------------------------------------------------------
+// Hook templates
+// ------------------------------------------------------------------
+
+const CLAUDE_CODE_SETTINGS_JSON: &str = r#"{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "cerberus session-start" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "cerberus track-file" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cerberus run standard --agent claude-code",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}"#;
+
+const CHIMERA_POSTTOOLUSE_SCRIPT: &str = r#"#!/usr/bin/env bash
+set -uo pipefail
+
+# Cerberus file-tracker for Chimera PostToolUse events.
+# 
+# Silently exits if cerberus is not installed.
+if ! command -v cerberus >/dev/null 2>&1; then
+    exit 0
+fi
+
+# Pass the JSON payload on stdin to cerberus track-file.
+cerberus track-file \
+    --session-id "${CHIMERA_SESSION_ID:-default}" \
+    2>/dev/null || true
+
+exit 0
+"#;
+
+const CHIMERA_STOP_SCRIPT: &str = r#"#!/usr/bin/env bash
+set -uo pipefail
+
+# Cerberus quality gate for Chimera Stop events.
+# Runs the cerberus standard profile against files touched in this session
+# (or git-diff fallback). If any check fails, emits a JSON block decision
+# so the agent retries instead of stopping.
+
+# Allow through silently if cerberus is not installed.
+if ! command -v cerberus >/dev/null 2>&1; then
+    exit 0
+fi
+
+# Consume the JSON payload from stdin.
+cat >/dev/null
+
+# Run the gate against this session's tracked files.
+# Falls back to git diff if no session log exists.
+#
+# Note: --agent claude-code is intentional. Chimera reuses the same
+# block-decision JSON format that Claude Code uses. A dedicated chimera
+# adapter would only be introduced if the transport contract diverges.
+DECISION=$(cerberus run standard \
+    --session-id "${CHIMERA_SESSION_ID:-default}" \
+    --agent claude-code 2>/dev/null || true)
+
+if [ -n "$DECISION" ]; then
+    echo "$DECISION"
+fi
+
+exit 0
+"#;
+
 // ------------------------------------------------------------------
 // CLI
 // ------------------------------------------------------------------
@@ -41,6 +132,8 @@ enum Commands {
     SessionStart(SessionStartArgs),
     /// Cache management
     Cache(CacheArgs),
+    /// Hook installation
+    Hooks(HooksArgs),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum, Debug)]
@@ -154,6 +247,40 @@ struct SessionStartArgs {
 }
 
 #[derive(Parser, Debug)]
+struct HooksArgs {
+    #[command(subcommand)]
+    action: HookAction,
+}
+
+#[derive(Subcommand, Debug)]
+enum HookAction {
+    /// Install hook configuration for an AI tool
+    Install(InstallHooksArgs),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum, Debug)]
+enum HookTool {
+    #[value(name = "claude-code")]
+    ClaudeCode,
+    Chimera,
+}
+
+#[derive(Parser, Debug)]
+struct InstallHooksArgs {
+    /// Which tool to configure hooks for
+    #[arg(long, value_enum, value_name = "NAME")]
+    tool: HookTool,
+
+    /// Target directory (default: discovered repo root)
+    #[arg(long, value_name = "DIR")]
+    path: Option<PathBuf>,
+
+    /// Overwrite existing hook files
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Parser, Debug)]
 struct CacheArgs {
     #[command(subcommand)]
     action: CacheAction,
@@ -198,6 +325,7 @@ async fn run() -> Result<i32> {
         Commands::TrackFile(args) => cmd_track_file(args).await,
         Commands::SessionStart(args) => cmd_session_start(args).await,
         Commands::Cache(args) => cmd_cache(args).await,
+        Commands::Hooks(args) => cmd_hooks(args).await,
     }
 }
 
@@ -636,6 +764,158 @@ async fn cmd_session_start(args: SessionStartArgs) -> Result<i32> {
     let session = Session::new(&sessions_dir, &session_id);
     session.start()?;
 
+    Ok(0)
+}
+
+// ------------------------------------------------------------------
+// hooks
+// ------------------------------------------------------------------
+
+async fn cmd_hooks(args: HooksArgs) -> Result<i32> {
+    match args.action {
+        HookAction::Install(install_args) => cmd_hooks_install(install_args).await,
+    }
+}
+
+async fn cmd_hooks_install(args: InstallHooksArgs) -> Result<i32> {
+    // Resolve target directory
+    let target_dir = if let Some(p) = args.path {
+        p.canonicalize().unwrap_or(p)
+    } else {
+        let cwd = std::env::current_dir().map_err(|e| {
+            eprintln!("failed to get current directory: {e}");
+            anyhow::anyhow!("cwd lookup failed")
+        })?;
+        cerberus_config::discover_repo_root(&cwd).ok_or_else(|| {
+            eprintln!(
+                "could not discover repo root (looked for .cerberus/ or .git/). \
+                 Pass --path explicitly."
+            );
+            anyhow::anyhow!("repo root discovery failed")
+        })?
+    };
+
+    match args.tool {
+        HookTool::ClaudeCode => install_claude_code_hooks(&target_dir, args.force),
+        HookTool::Chimera => install_chimera_hooks(&target_dir, args.force),
+    }
+}
+
+fn install_claude_code_hooks(target_dir: &Path, force: bool) -> Result<i32> {
+    let claude_dir = target_dir.join(".claude");
+    std::fs::create_dir_all(&claude_dir).map_err(|e| {
+        eprintln!("failed to create .claude directory: {e}");
+        anyhow::anyhow!("dir creation failed")
+    })?;
+
+    let settings_path = claude_dir.join("settings.json");
+
+    let merged = if settings_path.exists() && !force {
+        // Shallow JSON merge: for each top-level key in the template, set
+        // the same key on the existing object. This preserves user keys
+        // (model, theme, etc.) while replacing/adding the hooks section.
+        let existing_text = std::fs::read_to_string(&settings_path).map_err(|e| {
+            eprintln!("failed to read existing {}: {}", settings_path.display(), e);
+            anyhow::anyhow!("file read failed")
+        })?;
+        let mut existing: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&existing_text).map_err(|e| {
+                eprintln!(
+                    "failed to parse existing {}: {}. Pass --force to overwrite.",
+                    settings_path.display(), e
+                );
+                anyhow::anyhow!("JSON parse failed")
+            })?;
+
+        let template: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(CLAUDE_CODE_SETTINGS_JSON).map_err(|e| {
+                eprintln!("failed to parse template JSON: {e}");
+                anyhow::anyhow!("template parse failed")
+            })?;
+
+        for (key, value) in template {
+            existing.insert(key, value);
+        }
+
+        println!("Updated {}", settings_path.display());
+        serde_json::to_string_pretty(&serde_json::Value::Object(existing)).map_err(|e| {
+            eprintln!("failed to serialize merged JSON: {e}");
+            anyhow::anyhow!("JSON serialize failed")
+        })?
+    } else {
+        let verb = if settings_path.exists() { "Overwrote" } else { "Created" };
+        println!("{verb} {}", settings_path.display());
+        CLAUDE_CODE_SETTINGS_JSON.to_string()
+    };
+
+    std::fs::write(&settings_path, merged).map_err(|e| {
+        eprintln!("failed to write {}: {}", settings_path.display(), e);
+        anyhow::anyhow!("file write failed")
+    })?;
+
+    Ok(0)
+}
+
+fn install_chimera_hooks(target_dir: &Path, force: bool) -> Result<i32> {
+    let hooks_dir = target_dir.join(".chimera").join("hooks");
+
+    let mut created = Vec::new();
+
+    // PostToolUse
+    let ptu_dir = hooks_dir.join("PostToolUse");
+    std::fs::create_dir_all(&ptu_dir).map_err(|e| {
+        eprintln!("failed to create {}: {}", ptu_dir.display(), e);
+        anyhow::anyhow!("dir creation failed")
+    })?;
+
+    let ptu_script = ptu_dir.join("cerberus-track");
+    if ptu_script.exists() && !force {
+        eprintln!(
+            "{} already exists. Pass --force to overwrite.",
+            ptu_script.display()
+        );
+        return Ok(2);
+    }
+    std::fs::write(&ptu_script, CHIMERA_POSTTOOLUSE_SCRIPT).map_err(|e| {
+        eprintln!("failed to write {}: {}", ptu_script.display(), e);
+        anyhow::anyhow!("file write failed")
+    })?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&ptu_script, std::fs::Permissions::from_mode(0o755)).map_err(|e| {
+        eprintln!("failed to chmod {}: {}", ptu_script.display(), e);
+        anyhow::anyhow!("chmod failed")
+    })?;
+    created.push(ptu_script.display().to_string());
+
+    // Stop
+    let stop_dir = hooks_dir.join("Stop");
+    std::fs::create_dir_all(&stop_dir).map_err(|e| {
+        eprintln!("failed to create {}: {}", stop_dir.display(), e);
+        anyhow::anyhow!("dir creation failed")
+    })?;
+
+    let stop_script = stop_dir.join("cerberus-gate");
+    if stop_script.exists() && !force {
+        eprintln!(
+            "{} already exists. Pass --force to overwrite.",
+            stop_script.display()
+        );
+        return Ok(2);
+    }
+    std::fs::write(&stop_script, CHIMERA_STOP_SCRIPT).map_err(|e| {
+        eprintln!("failed to write {}: {}", stop_script.display(), e);
+        anyhow::anyhow!("file write failed")
+    })?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&stop_script, std::fs::Permissions::from_mode(0o755)).map_err(|e| {
+        eprintln!("failed to chmod {}: {}", stop_script.display(), e);
+        anyhow::anyhow!("chmod failed")
+    })?;
+    created.push(stop_script.display().to_string());
+
+    for p in &created {
+        println!("Created {p}");
+    }
     Ok(0)
 }
 

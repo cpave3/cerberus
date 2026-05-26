@@ -4,6 +4,9 @@
 use std::io::Write;
 use std::process::Command;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use assert_cmd::prelude::*;
 use tempfile::TempDir;
 
@@ -396,6 +399,301 @@ fn list_json_roundtrips() {
     let checks = json["checks"].as_array().unwrap();
     assert!(profiles.iter().any(|p| p["name"] == "quick"));
     assert!(checks.iter().any(|c| c["id"] == "ts-lint"));
+}
+
+#[test]
+fn hooks_install_claude_code_creates_settings_json() {
+    let dir = ephemeral_fixture();
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+    let output = cmd
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "claude-code"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let settings_path = dir.path().join(".claude/settings.json");
+    let contents = std::fs::read_to_string(&settings_path).unwrap();
+    assert!(contents.contains("SessionStart"), "should contain SessionStart hook");
+    assert!(contents.contains("PostToolUse"), "should contain PostToolUse hook");
+    assert!(contents.contains("Stop"), "should contain Stop hook");
+}
+
+#[test]
+fn hooks_install_chimera_creates_executable_gate() {
+    let dir = ephemeral_fixture();
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+    let output = cmd
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "chimera"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stop_script = dir.path().join(".chimera/hooks/Stop/cerberus-gate");
+    let contents = std::fs::read_to_string(&stop_script).unwrap();
+    assert!(contents.contains("cerberus run standard"));
+    assert!(contents.contains("CHIMERA_SESSION_ID"));
+
+    let ptu_script = dir.path().join(".chimera/hooks/PostToolUse/cerberus-track");
+    let ptu_contents = std::fs::read_to_string(&ptu_script).unwrap();
+    assert!(ptu_contents.contains("cerberus track-file"));
+
+    #[cfg(unix)]
+    {
+        let meta = std::fs::metadata(&stop_script).unwrap();
+        let mode = meta.permissions().mode();
+        assert!(mode & 0o111 != 0, "stop gate should be executable");
+
+        let meta2 = std::fs::metadata(&ptu_script).unwrap();
+        let mode2 = meta2.permissions().mode();
+        assert!(mode2 & 0o111 != 0, "post-tool-use script should be executable");
+    }
+}
+
+#[test]
+fn hooks_install_chimera_refuses_overwrite_without_force() {
+    let dir = ephemeral_fixture();
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+
+    // First install succeeds
+    let first = cmd
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "chimera"])
+        .output()
+        .unwrap();
+    assert_eq!(first.status.code(), Some(0));
+
+    // Second install without --force fails because scripts exist
+    let mut cmd2 = Command::cargo_bin("cerberus").unwrap();
+    let second = cmd2
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "chimera"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        second.status.code(),
+        Some(2),
+        "second install without --force should exit 2"
+    );
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(
+        stderr.contains("already exists"),
+        "stderr should mention existence: {}"
+    , stderr);
+}
+
+#[test]
+fn hooks_install_chimera_force_overwrites() {
+    let dir = ephemeral_fixture();
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+
+    // First install
+    cmd.current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "chimera"])
+        .output()
+        .unwrap();
+
+    // Mutate the script to prove overwrite happened
+    let stop_script = dir.path().join(".chimera/hooks/Stop/cerberus-gate");
+    std::fs::write(&stop_script, "# HACKED").unwrap();
+
+    // Reinstall with --force restores it
+    let mut cmd2 = Command::cargo_bin("cerberus").unwrap();
+    let second = cmd2
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "chimera", "--force"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        second.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&second.stdout),
+        String::from_utf8_lossy(&second.stderr)
+    );
+
+    let contents = std::fs::read_to_string(&stop_script).unwrap();
+    assert!(
+        contents.contains("cerberus run standard"),
+        "--force should restore original script"
+    );
+}
+
+#[test]
+fn hooks_install_merges_json_without_force() {
+    let dir = ephemeral_fixture();
+    let claude_dir = dir.path().join(".claude");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+
+    // Pre-seed an existing settings.json with a non-hooks key
+    let existing = r#"{"theme": "dark"}"#;
+    std::fs::write(claude_dir.join("settings.json"), existing).unwrap();
+
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+    let output = cmd
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "claude-code"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let settings_path = dir.path().join(".claude/settings.json");
+    let contents = std::fs::read_to_string(&settings_path).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&contents).unwrap();
+    assert_eq!(json["theme"].as_str(), Some("dark"), "existing key should survive merge");
+    assert!(json.get("hooks").is_some(), "hooks should be merged in");
+}
+
+#[test]
+fn hooks_install_force_overwrites_json() {
+    let dir = ephemeral_fixture();
+    let claude_dir = dir.path().join(".claude");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+
+    // Pre-seed an existing settings.json
+    let existing = r#"{"theme": "dark"}"#;
+    std::fs::write(claude_dir.join("settings.json"), existing).unwrap();
+
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+    let output = cmd
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "claude-code", "--force"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let settings_path = dir.path().join(".claude/settings.json");
+    let contents = std::fs::read_to_string(&settings_path).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&contents).unwrap();
+    assert_eq!(json.get("theme"), None, "existing key should be overwritten");
+    assert!(json.get("hooks").is_some(), "hooks should be present");
+}
+
+#[test]
+fn hooks_install_merges_replaces_existing_hooks_key() {
+    let dir = ephemeral_fixture();
+    let claude_dir = dir.path().join(".claude");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+
+    // Pre-seed an existing settings.json with a different hooks value
+    let existing = r#"{"hooks": {"CustomEvent": [{"matcher":"","hooks":[]}]}}"#;
+    std::fs::write(claude_dir.join("settings.json"), existing).unwrap();
+
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+    let output = cmd
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "claude-code"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let settings_path = dir.path().join(".claude/settings.json");
+    let contents = std::fs::read_to_string(&settings_path).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&contents).unwrap();
+    assert!(
+        json["hooks"].get("SessionStart").is_some(),
+        "template hooks should replace existing"
+    );
+    assert!(
+        json["hooks"].get("CustomEvent").is_none(),
+        "old hooks should be gone"
+    );
+}
+
+#[test]
+fn hooks_install_force_overwrites() {
+    let dir = ephemeral_fixture();
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+
+    cmd.current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "claude-code"])
+        .output()
+        .unwrap();
+
+    let mut cmd2 = Command::cargo_bin("cerberus").unwrap();
+    let second = cmd2
+        .current_dir(dir.path())
+        .args(["hooks", "install", "--tool", "claude-code", "--force"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        second.status.code(),
+        Some(0),
+        "install with --force should overwrite: stderr={}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+}
+
+#[test]
+fn hooks_install_path_override_works() {
+    let dir = ephemeral_fixture();
+    let subdir = dir.path().join("nested");
+    std::fs::create_dir_all(&subdir).unwrap();
+
+    let mut cmd = Command::cargo_bin("cerberus").unwrap();
+    let output = cmd
+        .current_dir(&subdir)
+        .args([
+            "hooks",
+            "install",
+            "--tool",
+            "claude-code",
+            "--path",
+            subdir.display().to_string().as_str(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Should create .claude in the --path, not the repo root
+    let settings_path = subdir.join(".claude/settings.json");
+    assert!(settings_path.exists(), "settings.json should be at --path/.claude/");
 }
 
 #[test]

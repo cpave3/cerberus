@@ -227,13 +227,14 @@ ADR-0004 for the design.
 ## CLI reference
 
 ```
-cerberus run <profile>      Run a profile against the resolved file set
-cerberus plan <profile>     Show what would run, don't execute
-cerberus list               List profiles and checks
-cerberus track-file         Append to the current session's touched-files log
-cerberus session-start      Reset session state for a new conversation
-cerberus cache clear        Wipe all caches (pass + every session's fail cache)
-cerberus cache info         Show cache statistics
+cerberus run <profile>                      Run a profile against the resolved file set
+cerberus plan <profile>                     Show what would run, don't execute
+cerberus list                               List profiles and checks
+cerberus track-file                         Append to the current session's touched-files log
+cerberus session-start                      Reset session state for a new conversation
+cerberus cache clear                        Wipe all caches (pass + every session's fail cache)
+cerberus cache info                         Show cache statistics
+cerberus hooks install --tool <name>        Install hook config for claude-code or chimera
 ```
 
 Useful flags for `run` and `plan`:
